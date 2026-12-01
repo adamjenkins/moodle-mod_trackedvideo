@@ -92,7 +92,8 @@ if ($action === 'reset') {
 
 $table = new report_table($trackedvideo, $cm, $groupid, $filter, $url);
 $filename = clean_filename(
-    format_string($trackedvideo->name, true, ['context' => $context]) . '-' . get_string('report', 'mod_trackedvideo')
+    format_string($trackedvideo->name, true, ['context' => $context, 'escape' => false]) . '-' .
+        get_string('report', 'mod_trackedvideo')
 );
 if (!$nogroup && $table->is_downloading($download, $filename, get_string('report', 'mod_trackedvideo'))) {
     $table->out(0, false);

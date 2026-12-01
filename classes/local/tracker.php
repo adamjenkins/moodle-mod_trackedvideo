@@ -46,6 +46,9 @@ class tracker {
     /** @var int The most one heartbeat can credit. */
     public const MAX_CREDIT_SECONDS = self::HEARTBEAT_SECONDS + self::TOLERANCE_SECONDS;
 
+    /** @var int Most open sessions kept per user and activity; starting another drops the oldest. */
+    public const MAX_OPEN_SESSIONS = 10;
+
     /** @var int A session with no heartbeat for this long has ended and is deleted. */
     public const SESSION_LIFETIME = HOURSECS;
 
@@ -92,6 +95,16 @@ class tracker {
             'timecreated' => $now,
         ];
         $session->id = $DB->insert_record('trackedvideo_session', $session);
+        // Bound the rows one user can create by calling this repeatedly.
+        $ids = $DB->get_fieldset_select(
+            'trackedvideo_session',
+            'id',
+            'trackedvideoid = :tvid AND userid = :userid ORDER BY lastheartbeat DESC, id DESC',
+            ['tvid' => $trackedvideo->id, 'userid' => $userid]
+        );
+        if (count($ids) > self::MAX_OPEN_SESSIONS) {
+            $DB->delete_records_list('trackedvideo_session', 'id', array_slice($ids, self::MAX_OPEN_SESSIONS));
+        }
         return $session;
     }
 

@@ -72,7 +72,7 @@ class report_table extends \core_table\sql_table {
         parent::__construct('mod_trackedvideo_report_' . $cm->id);
         $context = \context_module::instance($cm->id);
         $this->modcontext = $context;
-        $this->activityname = format_string($trackedvideo->name, true, ['context' => $context]);
+        $this->activityname = format_string($trackedvideo->name, true, ['context' => $context, 'escape' => false]);
         $completion = new \completion_info($cm->get_course());
         $this->completionenabled = $completion->is_enabled($cm) != COMPLETION_TRACKING_NONE;
         $this->canreset = has_capability('mod/trackedvideo:resetprogress', $context);
@@ -152,6 +152,33 @@ class report_table extends \core_table\sql_table {
     }
 
     /**
+     * A text cell: escaped for the page; for a download, a leading = + - or @ is neutralised so a spreadsheet
+     * does not run it as a formula (core's CSV writer does not).
+     *
+     * @param string $text Plain text.
+     * @return string
+     */
+    protected function text_cell(string $text): string {
+        if (!$this->is_downloading()) {
+            return s($text);
+        }
+        return preg_match('/^[=+\-@\t\r]/', $text) ? "'" . $text : $text;
+    }
+
+    /**
+     * Full name column.
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_fullname($row) {
+        if ($this->is_downloading()) {
+            return $this->text_cell(fullname($row, has_capability('moodle/site:viewfullnames', $this->get_context())));
+        }
+        return parent::col_fullname($row);
+    }
+
+    /**
      * User id column.
      *
      * @param \stdClass $row
@@ -168,7 +195,7 @@ class report_table extends \core_table\sql_table {
      * @return string
      */
     public function col_recording($row) {
-        return $this->activityname;
+        return $this->text_cell($this->activityname);
     }
 
     /**

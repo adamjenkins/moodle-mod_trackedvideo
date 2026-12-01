@@ -280,6 +280,17 @@ final class tracker_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('trackedvideo_progress', ['trackedvideoid' => $tv->id]));
     }
 
+    public function test_open_sessions_are_bounded(): void {
+        global $DB;
+        [$tv] = $this->make_activity();
+        for ($i = 0; $i < tracker::MAX_OPEN_SESSIONS + 5; $i++) {
+            $this->clock->bump(1);
+            $last = tracker::start_session($tv, (int)$this->student->id);
+        }
+        $this->assertSame(tracker::MAX_OPEN_SESSIONS, $DB->count_records('trackedvideo_session', ['userid' => $this->student->id]));
+        $this->assertTrue($DB->record_exists('trackedvideo_session', ['id' => $last->id]));
+    }
+
     public function test_api_get_progress(): void {
         [$tv, $cm] = $this->make_activity();
         $page = $this->getDataGenerator()->create_module('page', ['course' => $this->course->id]);

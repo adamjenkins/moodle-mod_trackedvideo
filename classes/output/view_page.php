@@ -66,7 +66,8 @@ class view_page implements named_templatable, renderable {
     public function export_for_template(renderer_base $output): array {
         global $USER;
         $context = \context_module::instance($this->cm->id);
-        $name = format_string($this->trackedvideo->name, true, ['context' => $context]);
+        // Plain text: the template escapes it into the iframe's title attribute.
+        $name = format_string($this->trackedvideo->name, true, ['context' => $context, 'escape' => false]);
         $data = embed::export_for_template((string)$this->trackedvideo->embedcode, $name);
         $data['cmid'] = (int)$this->cm->id;
         $data['tracked'] = $this->tracked;

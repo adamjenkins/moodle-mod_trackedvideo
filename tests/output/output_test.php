@@ -123,5 +123,18 @@ final class output_test extends \advanced_testcase {
         $incomplete = $render(report_table::FILTER_INCOMPLETE);
         $this->assertStringNotContainsString('Wanda Watcher', $incomplete);
         $this->assertStringContainsString('Zed Zero', $incomplete);
+
+        // Download: names cannot run as spreadsheet formulas.
+        $DB->set_field('user', 'firstname', '=HYPERLINK("x")', ['id' => $watcher->id]);
+        $table = new report_table($tv, $cm, 0, report_table::FILTER_ALL, $url);
+        // Starting a CSV download prints the byte order mark: keep it out of the test output.
+        ob_start();
+        $level = ob_get_level();
+        $table->is_downloading('csv', 'report');
+        while (ob_get_level() > $level) {
+            ob_end_clean();
+        }
+        ob_end_clean();
+        $this->assertSame("'=HYPERLINK(\"x\") Watcher", $table->col_fullname($DB->get_record('user', ['id' => $watcher->id])));
     }
 }
