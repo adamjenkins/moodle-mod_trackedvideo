@@ -39,7 +39,6 @@ class mod_trackedvideo_mod_form extends moodleform_mod {
      * Form definition.
      */
     public function definition() {
-        global $DB;
         $mform = $this->_form;
 
         $mform->addElement('header', 'general', get_string('general', 'form'));
@@ -52,10 +51,10 @@ class mod_trackedvideo_mod_form extends moodleform_mod {
         $mform->addElement('header', 'videohdr', get_string('videosettings', 'mod_trackedvideo'));
 
         if (!empty($this->_instance)) {
-            $learners = $DB->count_records_select(
-                'trackedvideo_progress',
-                'trackedvideoid = ? AND totalseconds > 0',
-                [$this->_instance]
+            // The same population as the viewing report.
+            $learners = \mod_trackedvideo\local\tracker::count_learners_with_time(
+                (object)['id' => $this->_instance],
+                context_module::instance($this->_cm->id)
             );
             if ($learners) {
                 $url = new moodle_url('/mod/trackedvideo/report.php', ['id' => $this->_cm->id]);
@@ -88,12 +87,13 @@ class mod_trackedvideo_mod_form extends moodleform_mod {
         $mform->addElement('static', 'embedpreview', get_string('preview', 'mod_trackedvideo'), '');
 
         $mform->addElement('text', 'durationminutes', get_string('durationminutes', 'mod_trackedvideo'), ['size' => 6]);
-        $mform->setType('durationminutes', PARAM_INT);
+        // Text, checked in validation(): PARAM_INT would turn "1.5" into 1 and "abc" into nothing, silently.
+        $mform->setType('durationminutes', PARAM_RAW_TRIMMED);
         $mform->setDefault('durationminutes', '');
         $mform->addHelpButton('durationminutes', 'durationminutes', 'mod_trackedvideo');
 
         $mform->addElement('text', 'requiredminutes', get_string('requiredminutes', 'mod_trackedvideo'), ['size' => 6]);
-        $mform->setType('requiredminutes', PARAM_INT);
+        $mform->setType('requiredminutes', PARAM_RAW_TRIMMED);
         $mform->setDefault('requiredminutes', '');
         $mform->addHelpButton('requiredminutes', 'requiredminutes', 'mod_trackedvideo');
 
@@ -208,7 +208,9 @@ class mod_trackedvideo_mod_form extends moodleform_mod {
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
 
-        if (array_key_exists('embedcode', $data)) {
+        // A frozen embed code (no mod/trackedvideo:manage) is the stored one and is not saved: not checked, so a
+        // teacher can still save other settings after a host was removed from the allowed list.
+        if (array_key_exists('embedcode', $data) && !$this->_form->isElementFrozen('embedcode')) {
             $parsed = embed::parse((string)$data['embedcode']);
             if ($parsed['error']) {
                 $errors['embedcode'] = get_string($parsed['error'], 'mod_trackedvideo', $parsed['errorparam']);
@@ -218,7 +220,7 @@ class mod_trackedvideo_mod_form extends moodleform_mod {
         $duration = trim((string)($data['durationminutes'] ?? ''));
         $required = trim((string)($data['requiredminutes'] ?? ''));
         foreach (['durationminutes' => $duration, 'requiredminutes' => $required] as $field => $value) {
-            if ($value !== '' && ((int)$value < 0 || (int)$value > self::MAX_MINUTES)) {
+            if ($value !== '' && (!preg_match('/^\d+$/', $value) || (int)$value > self::MAX_MINUTES)) {
                 $errors[$field] = get_string('minutesrange', 'mod_trackedvideo', self::MAX_MINUTES);
             }
         }

@@ -51,6 +51,12 @@ class report_table extends \core_table\sql_table {
     /** @var \context_module The activity context. */
     protected \context_module $modcontext;
 
+    /** @var string[] Column names, as defined for the page. */
+    protected array $allcolumns = [];
+
+    /** @var string[] Column headers, as defined for the page. */
+    protected array $allheaders = [];
+
     /**
      * Constructor.
      *
@@ -93,6 +99,8 @@ class report_table extends \core_table\sql_table {
         }
         $this->define_columns($columns);
         $this->define_headers($headers);
+        $this->allcolumns = $columns;
+        $this->allheaders = $headers;
         $this->define_baseurl($baseurl);
         $this->sortable(true, 'lastname');
         $this->no_sorting('recording');
@@ -130,6 +138,33 @@ class report_table extends \core_table\sql_table {
         }
         $this->set_sql($fields, $from, $where, $params);
         $this->set_count_sql("SELECT COUNT(1) FROM {$from} WHERE {$where}", $params);
+    }
+
+    /**
+     * Start or check a download; a download has no Actions column.
+     *
+     * @param string|null $download Format, or null to only ask.
+     * @param string $filename File name.
+     * @param string $sheettitle Sheet title.
+     * @return string|bool The format when downloading.
+     */
+    public function is_downloading($download = null, $filename = '', $sheettitle = '') {
+        $result = parent::is_downloading($download, $filename, $sheettitle);
+        if ($result && in_array('actions', $this->allcolumns, true)) {
+            $keep = array_keys(array_diff($this->allcolumns, ['actions']));
+            $this->define_columns(array_values(array_intersect_key($this->allcolumns, array_flip($keep))));
+            $this->define_headers(array_values(array_intersect_key($this->allheaders, array_flip($keep))));
+        }
+        return $result;
+    }
+
+    /**
+     * The defined column names, in order.
+     *
+     * @return string[]
+     */
+    public function get_column_names(): array {
+        return array_keys($this->columns);
     }
 
     /**

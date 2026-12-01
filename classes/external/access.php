@@ -18,6 +18,7 @@ namespace mod_trackedvideo\external;
 
 use core_external\external_api;
 use core_external\external_value;
+use mod_trackedvideo\local\tracker;
 
 /**
  * Shared checks and return values of the timing external functions.
@@ -28,9 +29,10 @@ use core_external\external_value;
  */
 class access {
     /**
-     * Check the current user may have time tracked on this activity: logged in (not as guest), with
-     * access to the activity (validate_context runs require_login, availability included) and
-     * mod/trackedvideo:view.
+     * Check the current user may have time tracked on this activity: access to the activity
+     * (validate_context runs require_login, availability included), mod/trackedvideo:view, and
+     * tracker::is_trackable() (a learner, logged in as themselves: not a guest, not staff, not "Log in as"),
+     * and a video the page can show (tracker::has_player()).
      *
      * @param int $cmid Course module id.
      * @return array [instance record, cm_info]
@@ -41,10 +43,14 @@ class access {
         $context = \context_module::instance($cm->id);
         external_api::validate_context($context);
         require_capability('mod/trackedvideo:view', $context);
-        if (!isloggedin() || isguestuser()) {
+        if (!tracker::is_trackable($context)) {
             throw new \moodle_exception('notracking', 'mod_trackedvideo');
         }
         $trackedvideo = $DB->get_record('trackedvideo', ['id' => $cm->instance], '*', MUST_EXIST);
+        // No video shown (host no longer allowed, code invalid): no time is credited, whatever the client sends.
+        if (!tracker::has_player($trackedvideo)) {
+            throw new \moodle_exception('noplayer', 'mod_trackedvideo');
+        }
         return [$trackedvideo, $cm];
     }
 

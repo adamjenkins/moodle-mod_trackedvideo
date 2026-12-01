@@ -63,6 +63,13 @@ final class embed_test extends \advanced_testcase {
         $this->assertSame('autoplay; fullscreen; picture-in-picture', $context['allow']);
     }
 
+    public function test_referrer_policy_that_leaks_more_is_dropped(): void {
+        $code = '<iframe src="https://player.vimeo.com:443/v" referrerpolicy="unsafe-url"></iframe>';
+        $result = embed::parse($code, self::HOSTS);
+        $this->assertNull($result['error']);
+        $this->assertNull($result['referrerpolicy']);
+    }
+
     public function test_bare_url_and_wildcard_host(): void {
         $result = embed::parse('https://uni.hosted.panopto.com/Panopto/Pages/Embed.aspx?id=1', self::HOSTS);
         $this->assertNull($result['error']);
@@ -90,6 +97,7 @@ final class embed_test extends \advanced_testcase {
             'srcdoc only' => ['<iframe srcdoc="<script>alert(1)</script>"></iframe>', 'embederror_nothttps'],
             'credentials' => ['<iframe src="https://user:pw@player.vimeo.com/video/1"></iframe>', 'embederror_nothttps'],
             'host not allowed' => ['<iframe src="https://evil.example/video"></iframe>', 'embederror_host'],
+            'other port' => ['<iframe src="https://player.vimeo.com:8443/video/1"></iframe>', 'embederror_nothttps'],
             'lookalike host' => ['<iframe src="https://player.vimeo.com.evil.example/v"></iframe>', 'embederror_host'],
             'too long' => [str_repeat('a', embed::MAX_LENGTH + 1), 'embederror_toolong'],
         ];

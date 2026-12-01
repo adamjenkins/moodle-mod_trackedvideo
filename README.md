@@ -28,6 +28,10 @@ video is playing, paused or never started. Nothing inspects the player.
 
 ## For learners
 
+Time is recorded only for learners: users actively enrolled with `moodle/course:isincompletionreports`
+(students, by default), logged in as themselves. Guests, teachers previewing the page and anyone using
+"Log in as" are not tracked; staff see a note saying so.
+
 The page shows "Viewing time: 10 of 45 minutes" and the status, unless the teacher hides it, and
 explains that the time the page is open is recorded for completion.
 
@@ -49,6 +53,11 @@ site and that your site's Content-Security-Policy (if any) allows the host in `f
 - Two tabs or devices open at once credit wall-clock time once; retried or replayed heartbeats
   credit nothing. A last heartbeat is attempted when the page closes but is not relied on.
 - Leaving the page ends the visit; coming back continues from the stored total.
+- **No video, no time.** When the page cannot show the video (its host was removed from the allowed list, or
+  the embed code is invalid), no time is counted: the page sends no heartbeat and the server refuses to credit
+  any. Learners see that the recording is unavailable and their time is not being counted; teachers who can
+  edit the activity see the reason on the page and in the viewing report. Time already recorded is kept. A
+  video that fails inside the provider's player is not detected: the plugin never looks inside the iframe.
 
 ## For developers
 
@@ -58,8 +67,8 @@ site and that your site's Content-Security-Policy (if any) allows the host in `f
   first met (`relateduserid`, `other.totalseconds`, `other.requiredseconds`), followed by core's
   `course_module_completion_updated` when the completion rule is in use.
 - Resetting a learner's time on the report recalculates their completion: core fires
-  `course_module_completion_updated` with the incomplete state, unless the completion was overridden
-  or another rule still holds. A course reset deletes viewing time only; completion is cleared by the
+  `course_module_completion_updated` with the incomplete state. Core requires every completion rule, so this
+  happens even when "view" is also a rule; only a completion a teacher overrode is kept. A course reset deletes viewing time only; completion is cleared by the
   course reset's own completion option.
 
 ## Capabilities
@@ -67,7 +76,7 @@ site and that your site's Content-Security-Policy (if any) allows the host in `f
 | Capability | Default roles | What it allows |
 |---|---|---|
 | `mod/trackedvideo:addinstance` | editing teacher, manager | Add the activity |
-| `mod/trackedvideo:view` | guest, student, teachers, manager | View it (guests' time is not recorded) |
+| `mod/trackedvideo:view` | guest, student, teachers, manager | View it (only learners' time is recorded) |
 | `mod/trackedvideo:viewreports` | teachers, manager | The viewing report and CSV |
 | `mod/trackedvideo:manage` | editing teacher, manager | Change the embed code of an existing activity |
 | `mod/trackedvideo:resetprogress` | editing teacher, manager | Reset viewing time |

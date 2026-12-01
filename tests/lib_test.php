@@ -94,6 +94,80 @@ final class lib_test extends \advanced_testcase {
         $this->assertFalse(trackedvideo_delete_instance($tv->id));
     }
 
+    public function test_update_instance_lowering_requirement_completes_learners(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $clock = $this->mock_clock_with_frozen(1800000000);
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $instance = $this->getDataGenerator()->create_module('trackedvideo', ['course' => $course->id, 'requiredminutes' => 45]);
+        $tv = $DB->get_record('trackedvideo', ['id' => $instance->id]);
+        $cm = get_fast_modinfo($course->id)->get_cm($instance->cmid);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $session = tracker::start_session($tv, (int)$student->id);
+        for ($seq = 1; $seq <= 8; $seq++) {
+            $clock->bump(15);
+            tracker::heartbeat($tv, $cm, (int)$student->id, $session->token, $seq);
+        }
+        $this->assertFalse(\mod_trackedvideo\api::get_progress((int)$cm->id, (int)$student->id)->met);
+
+        $sink = $this->redirectEvents();
+        trackedvideo_update_instance((object)[
+            'instance' => $tv->id,
+            'coursemodule' => $cm->id,
+            'name' => 'Renamed',
+            'intro' => '',
+            'introformat' => FORMAT_HTML,
+            'embedcode' => '<iframe src="https://player.vimeo.com/video/2"></iframe>',
+            'durationminutes' => '',
+            'requiredminutes' => '2',
+            'showprogress' => 1,
+        ]);
+        $met = array_filter($sink->get_events(), fn($e) => $e instanceof \mod_trackedvideo\event\viewing_requirement_met);
+        $sink->close();
+        $this->assertCount(1, $met);
+        $this->assertTrue(\mod_trackedvideo\api::get_progress((int)$cm->id, (int)$student->id)->met);
+        $after = $DB->get_record('trackedvideo', ['id' => $tv->id]);
+        $this->assertSame('Renamed', $after->name);
+        $this->assertSame(120, (int)$after->requiredseconds);
+        $this->assertStringContainsString('player.vimeo.com/video/2', $after->embedcode);
+    }
+
+    public function test_update_instance_keeps_embed_code_without_manage(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $tv, $cm] = $this->make_course_with_time();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $role = $DB->get_field('role', 'id', ['shortname' => 'editingteacher']);
+        assign_capability('mod/trackedvideo:manage', CAP_PROHIBIT, $role, \context_module::instance($cm->id), true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setUser($teacher);
+        trackedvideo_update_instance((object)[
+            'instance' => $tv->id,
+            'coursemodule' => $cm->id,
+            'name' => 'Teacher rename',
+            'embedcode' => '<iframe src="https://player.vimeo.com/video/evil"></iframe>',
+            'requiredminutes' => '30',
+            'showprogress' => 1,
+        ]);
+        $after = $DB->get_record('trackedvideo', ['id' => $tv->id]);
+        $this->assertSame($tv->embedcode, $after->embedcode);
+        $this->assertSame('Teacher rename', $after->name);
+        $this->assertSame(1800, (int)$after->requiredseconds);
+    }
+
+    public function test_cleanup_sessions_task(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $tv] = $this->make_course_with_time();
+        $old = $DB->get_record('trackedvideo_session', ['trackedvideoid' => $tv->id], '*', MUST_EXIST);
+        \core\di::get(\core\clock::class)->bump(tracker::SESSION_LIFETIME + 1);
+        $fresh = tracker::start_session($tv, (int)$old->userid + 1000);
+        (new \mod_trackedvideo\task\cleanup_sessions())->execute();
+        $this->assertFalse($DB->record_exists('trackedvideo_session', ['id' => $old->id]));
+        $this->assertTrue($DB->record_exists('trackedvideo_session', ['id' => $fresh->id]));
+    }
+
     public function test_completion_rule_in_modinfo(): void {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1, 'summary' => '']);

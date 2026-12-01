@@ -25,6 +25,7 @@
 require_once(__DIR__ . '/../../config.php');
 require_once($CFG->libdir . '/tablelib.php');
 
+use mod_trackedvideo\local\report_access;
 use mod_trackedvideo\local\tracker;
 use mod_trackedvideo\output\report_table;
 
@@ -53,10 +54,9 @@ $PAGE->set_pagelayout('incourse');
 $PAGE->activityheader->disable();
 
 // Groups: in separate groups mode a teacher without accessallgroups sees only their own groups.
-$groupmode = groups_get_activity_groupmode($cm);
-$groupid = (int)groups_get_activity_group($cm, true);
-$canseeall = $groupmode != SEPARATEGROUPS || has_capability('moodle/site:accessallgroups', $context);
-$nogroup = !$canseeall && $groupid === 0;
+$access = new report_access($cm, $context);
+$groupid = $access->groupid;
+$nogroup = $access->nogroup;
 
 // Reset one learner's time (userid) or everyone's (userid 0), after confirmation.
 if ($action === 'reset') {
@@ -65,13 +65,11 @@ if ($action === 'reset') {
     $returnurl = new moodle_url($url);
     if ($userid) {
         // Only a learner this teacher may see in the report.
-        $visible = is_enrolled($context, $userid)
-            && ($canseeall || (!$nogroup && groups_is_member($groupid, $userid)));
-        if (!$visible) {
+        if (!$access->can_reset_user($userid)) {
             throw new moodle_exception('nopermissions', 'error', $returnurl, get_string('resetuser', 'mod_trackedvideo'));
         }
         $user = core_user::get_user($userid, '*', MUST_EXIST);
-    } else if (!$canseeall) {
+    } else if (!$access->can_reset_all()) {
         throw new moodle_exception('nopermissions', 'error', $returnurl, get_string('resetall', 'mod_trackedvideo'));
     }
     if (optional_param('confirm', 0, PARAM_BOOL) && confirm_sesskey()) {
@@ -95,7 +93,15 @@ $filename = clean_filename(
     format_string($trackedvideo->name, true, ['context' => $context, 'escape' => false]) . '-' .
         get_string('report', 'mod_trackedvideo')
 );
-if (!$nogroup && $table->is_downloading($download, $filename, get_string('report', 'mod_trackedvideo'))) {
+$downloading = !$nogroup && $table->is_downloading($download, $filename, get_string('report', 'mod_trackedvideo'));
+$event = \mod_trackedvideo\event\report_viewed::create([
+    'objectid' => $trackedvideo->id,
+    'context' => $context,
+    'other' => ['download' => $downloading ? $download : ''],
+]);
+$event->add_record_snapshot('trackedvideo', $trackedvideo);
+$event->trigger();
+if ($downloading) {
     $table->out(0, false);
     die();
 }
@@ -104,6 +110,13 @@ echo $OUTPUT->header();
 echo $OUTPUT->heading(format_string($trackedvideo->name, true, ['context' => $context]));
 echo $OUTPUT->heading(get_string('report', 'mod_trackedvideo'), 3);
 echo html_writer::tag('p', get_string('pagetimeexplained', 'mod_trackedvideo'), ['class' => 'text-muted']);
+if (!tracker::has_player($trackedvideo)) {
+    $parsed = \mod_trackedvideo\local\embed::parse((string)$trackedvideo->embedcode);
+    echo $OUTPUT->notification(
+        get_string('noplayerteacher', 'mod_trackedvideo', get_string($parsed['error'], 'mod_trackedvideo', $parsed['errorparam'])),
+        \core\output\notification::NOTIFY_WARNING
+    );
+}
 
 echo html_writer::start_div('d-flex flex-wrap align-items-center gap-3 mb-3');
 groups_print_activity_menu($cm, $url);
@@ -122,8 +135,7 @@ if ($nogroup) {
 } else {
     $table->show_download_buttons_at([TABLE_P_BOTTOM]);
     $table->out(50, true);
-    $canresetall = $canseeall && has_capability('mod/trackedvideo:resetprogress', $context);
-    if ($canresetall && $DB->record_exists('trackedvideo_progress', ['trackedvideoid' => $trackedvideo->id])) {
+    if ($access->can_reset_all() && tracker::count_learners_with_time($trackedvideo, $context) > 0) {
         $reseturl = new moodle_url($url, ['action' => 'reset', 'userid' => 0]);
         echo $OUTPUT->single_button($reseturl, get_string('resetall', 'mod_trackedvideo'), 'get');
     }

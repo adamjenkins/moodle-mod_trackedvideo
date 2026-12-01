@@ -57,15 +57,17 @@ final class tracker_test extends \advanced_testcase {
      * Create an activity with the time rule on.
      *
      * @param int $requiredminutes Required minutes.
+     * @param int $completionview Also require viewing (1) or not (0).
      * @return array [instance record, cm_info]
      */
-    private function make_activity(int $requiredminutes = 45): array {
+    private function make_activity(int $requiredminutes = 45, int $completionview = 0): array {
         global $DB;
         $instance = $this->getDataGenerator()->create_module('trackedvideo', [
             'course' => $this->course->id,
             'requiredminutes' => $requiredminutes,
             'completion' => COMPLETION_TRACKING_AUTOMATIC,
             'completionrequiredtime' => 1,
+            'completionview' => $completionview,
         ]);
         $record = $DB->get_record('trackedvideo', ['id' => $instance->id], '*', MUST_EXIST);
         $cm = get_fast_modinfo($this->course->id)->get_cm($instance->cmid);
@@ -274,10 +276,124 @@ final class tracker_test extends \advanced_testcase {
     public function test_reset_everyone(): void {
         global $DB;
         [$tv, $cm] = $this->make_activity(1);
-        $session = tracker::start_session($tv, (int)$this->student->id);
-        $this->beats($tv, $cm, $session, 2);
-        $this->assertSame(1, tracker::reset($tv, $cm, null));
+        $other = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        foreach ([$this->student, $other] as $user) {
+            $session = tracker::start_session($tv, (int)$user->id);
+            $this->beats($tv, $cm, $session, 4);
+        }
+        $sink = $this->redirectEvents();
+        $this->assertSame(2, tracker::reset($tv, $cm, null));
+        $events = $sink->get_events();
+        $sink->close();
         $this->assertFalse($DB->record_exists('trackedvideo_progress', ['trackedvideoid' => $tv->id]));
+        $this->assertFalse($DB->record_exists('trackedvideo_session', ['trackedvideoid' => $tv->id]));
+        $completion = new \completion_info($this->course);
+        foreach ([$this->student, $other] as $user) {
+            $this->assertSame(COMPLETION_INCOMPLETE, (int)$completion->get_data($cm, false, $user->id)->completionstate);
+        }
+        $reset = array_values(array_filter($events, fn($e) => $e instanceof \mod_trackedvideo\event\progress_reset));
+        $this->assertCount(1, $reset);
+        $this->assertNull($reset[0]->relateduserid);
+        $this->assertSame(['count' => 2], $reset[0]->other);
+        $updated = array_filter($events, fn($e) => $e instanceof \core\event\course_module_completion_updated
+            && (int)$e->other['completionstate'] === COMPLETION_INCOMPLETE);
+        $this->assertCount(2, $updated);
+    }
+
+    public function test_reset_with_view_rule_still_makes_incomplete(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/trackedvideo/lib.php');
+        [$tv, $cm] = $this->make_activity(1, 1);
+        $this->setUser($this->student);
+        $completion = new \completion_info($this->course);
+        $completion->set_module_viewed($cm, (int)$this->student->id);
+        $session = tracker::start_session($tv, (int)$this->student->id);
+        $this->beats($tv, $cm, $session, 4);
+        $this->assertSame(COMPLETION_COMPLETE, $this->completion_state($cm));
+        $sink = $this->redirectEvents();
+        tracker::reset($tv, $cm, (int)$this->student->id);
+        $updated = array_values(array_filter(
+            $sink->get_events(),
+            fn($e) => $e instanceof \core\event\course_module_completion_updated
+        ));
+        $sink->close();
+        // Core requires every rule: "viewed" alone does not keep the activity complete.
+        $this->assertSame(COMPLETION_INCOMPLETE, $this->completion_state($cm));
+        $this->assertCount(1, $updated);
+        $this->assertSame(COMPLETION_INCOMPLETE, (int)$updated[0]->other['completionstate']);
+    }
+
+    public function test_overridden_completion_survives_reset(): void {
+        [$tv, $cm] = $this->make_activity(1);
+        // A teacher overrides to complete (core records an override only when it changes the state).
+        $this->setAdminUser();
+        $completion = new \completion_info($this->course);
+        $completion->update_state($cm, COMPLETION_COMPLETE, (int)$this->student->id, true);
+        $session = tracker::start_session($tv, (int)$this->student->id);
+        $this->beats($tv, $cm, $session, 4);
+        $sink = $this->redirectEvents();
+        tracker::reset($tv, $cm, (int)$this->student->id);
+        $updated = array_filter($sink->get_events(), fn($e) => $e instanceof \core\event\course_module_completion_updated);
+        $sink->close();
+        $this->assertSame(COMPLETION_COMPLETE, $this->completion_state($cm));
+        $this->assertCount(0, $updated);
+        $this->assertSame(0, api::get_progress((int)$cm->id, (int)$this->student->id)->totalseconds);
+    }
+
+    public function test_busy_lock_credits_nothing(): void {
+        [$tv, $cm] = $this->make_activity();
+        $session = tracker::start_session($tv, (int)$this->student->id);
+        global $CFG;
+        // Another request holds the lock (the site's lock may be re-entrant inside one process, so a factory
+        // that never grants it stands in).
+        require_once($CFG->dirroot . '/mod/trackedvideo/tests/fixtures/busy_lock_factory.php');
+        $CFG->lock_factory = '\mod_trackedvideo_busy_lock_factory';
+        $this->clock->bump(15);
+        $result = tracker::heartbeat($tv, $cm, (int)$this->student->id, $session->token, 1);
+        $CFG->lock_factory = 'auto';
+        $this->assertSame(tracker::STATUS_BUSY, $result['status']);
+        $this->assertSame(0, $result['progress']->totalseconds);
+        // The same sequence number is still accepted afterwards.
+        $this->assertSame(tracker::STATUS_OK, tracker::heartbeat($tv, $cm, (int)$this->student->id, $session->token, 1)['status']);
+    }
+
+    public function test_token_of_another_activity_restarts_and_leaves_that_session(): void {
+        [$tva, $cma] = $this->make_activity();
+        [$tvb, $cmb] = $this->make_activity();
+        $session = tracker::start_session($tva, (int)$this->student->id);
+        $this->clock->bump(15);
+        $wrong = tracker::heartbeat($tvb, $cmb, (int)$this->student->id, $session->token, 1);
+        $this->assertSame(tracker::STATUS_RESTART, $wrong['status']);
+        $right = tracker::heartbeat($tva, $cma, (int)$this->student->id, $session->token, 1);
+        $this->assertSame(tracker::STATUS_OK, $right['status']);
+        $this->assertSame(15, $right['progress']->totalseconds);
+        $this->assertSame(0, api::get_progress((int)$cmb->id, (int)$this->student->id)->totalseconds);
+    }
+
+    public function test_count_learners_with_time_ignores_staff(): void {
+        [$tv, $cm] = $this->make_activity();
+        $teacher = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        foreach ([$this->student, $teacher] as $user) {
+            $session = tracker::start_session($tv, (int)$user->id);
+            $this->beats($tv, $cm, $session, 1);
+        }
+        $this->assertSame(1, tracker::count_learners_with_time($tv, \context_module::instance($cm->id)));
+    }
+
+    public function test_completion_is_not_rewritten_on_every_heartbeat(): void {
+        [$tv, $cm] = $this->make_activity(1);
+        $session = tracker::start_session($tv, (int)$this->student->id);
+        $this->beats($tv, $cm, $session, 4);
+        // A teacher overrides it to incomplete. Later heartbeats of the same page do not call update_state()
+        // (which would recalculate it to complete): only the first heartbeat of a new page does.
+        $this->setAdminUser();
+        $completion = new \completion_info($this->course);
+        $completion->update_state($cm, COMPLETION_INCOMPLETE, (int)$this->student->id, true);
+        $this->beats($tv, $cm, $session, 2, 15, 5);
+        $this->assertSame(COMPLETION_INCOMPLETE, $this->completion_state($cm));
+        $fresh = tracker::start_session($tv, (int)$this->student->id);
+        $this->beats($tv, $cm, $fresh, 1);
+        $this->assertSame(COMPLETION_COMPLETE, $this->completion_state($cm));
     }
 
     public function test_open_sessions_are_bounded(): void {

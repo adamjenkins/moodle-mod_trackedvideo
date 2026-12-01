@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Lists the tracked video activities in a course.
+ * The list of tracked videos in a course: the course's activity overview, as core activities do in 5.2 and 5.3.
  *
  * @package    mod_trackedvideo
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -28,40 +28,8 @@ $id = required_param('id', PARAM_INT);
 $course = get_course($id);
 require_course_login($course);
 
-$coursecontext = context_course::instance($course->id);
-$event = \mod_trackedvideo\event\course_module_instance_list_viewed::create(['context' => $coursecontext]);
+$event = \mod_trackedvideo\event\course_module_instance_list_viewed::create(['context' => context_course::instance($course->id)]);
 $event->add_record_snapshot('course', $course);
 $event->trigger();
 
-$PAGE->set_url('/mod/trackedvideo/index.php', ['id' => $id]);
-$PAGE->set_title(format_string($course->shortname) . ': ' . get_string('modulenameplural', 'mod_trackedvideo'));
-$PAGE->set_heading(format_string($course->fullname));
-$PAGE->set_pagelayout('incourse');
-$PAGE->navbar->add(get_string('modulenameplural', 'mod_trackedvideo'));
-
-echo $OUTPUT->header();
-echo $OUTPUT->heading(get_string('modulenameplural', 'mod_trackedvideo'));
-
-$videos = get_all_instances_in_course('trackedvideo', $course);
-if (!$videos) {
-    notice(
-        get_string('thereareno', 'moodle', get_string('modulenameplural', 'mod_trackedvideo')),
-        new moodle_url('/course/view.php', ['id' => $course->id])
-    );
-}
-
-$table = new html_table();
-$table->head = [get_string('name'), get_string('moduleintro')];
-foreach ($videos as $video) {
-    $cmcontext = context_module::instance($video->coursemodule);
-    $attributes = $video->visible ? [] : ['class' => 'dimmed'];
-    $link = html_writer::link(
-        new moodle_url('/mod/trackedvideo/view.php', ['id' => $video->coursemodule]),
-        format_string($video->name, true, ['context' => $cmcontext]),
-        $attributes
-    );
-    $intro = format_module_intro('trackedvideo', $video, $video->coursemodule);
-    $table->data[] = [$link, $intro];
-}
-echo html_writer::table($table);
-echo $OUTPUT->footer();
+\core_courseformat\activityoverviewbase::redirect_to_overview_page($course->id, 'trackedvideo');

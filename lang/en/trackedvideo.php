@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['allowedhosts'] = 'Allowed video hosts';
-$string['allowedhosts_desc'] = 'Hosts that embedded videos may be loaded from, one per line, for example <code>www.youtube.com</code>. Start a line with <code>*.</code> to allow every subdomain of a domain, for example <code>*.panopto.com</code>. Only https addresses are accepted. Videos from hosts not listed here are not shown.';
+$string['allowedhosts_desc'] = 'Hosts that embedded videos may be loaded from, one per line, for example <code>www.youtube.com</code>. Start a line with <code>*.</code> to allow every subdomain of a domain, for example <code>*.panopto.com</code>. Only https addresses on the standard port are accepted; lines with a port, path or other characters are ignored. Videos from hosts not listed here are not shown.';
 $string['changewarning'] = '{$a->count} learner(s) already have viewing time on this activity. Changing the video or the required time does not erase it: learners who already met the requirement stay complete, and learners whose time meets a lower requirement become complete. To make learners watch again, reset their time in the <a href="{$a->url}">viewing report</a>.';
 $string['complete'] = 'Complete';
 $string['completiondetail:requiredtime'] = 'Spend {$a} minutes on the page';
@@ -41,10 +41,11 @@ $string['embederror_empty'] = 'Paste the iframe embed code of the video.';
 $string['embederror_host'] = 'Videos from {$a} are not allowed on this site. Ask the site administrator to add the host to the allowed video hosts.';
 $string['embederror_manyiframes'] = 'The embed code contains more than one iframe. Paste the code of one video.';
 $string['embederror_nohosts'] = 'No video hosts are allowed on this site yet. Ask the site administrator to set the allowed video hosts.';
-$string['embederror_noiframe'] = 'No iframe was found in the embed code. Paste the code that starts with <code>&lt;iframe</code>.';
+$string['embederror_noiframe'] = 'No iframe was found in the embed code. Paste the embed code from the video provider (it starts with iframe), or the https address of the player.';
 $string['embederror_nothttps'] = 'The video address must be a valid https address.';
 $string['embederror_toolong'] = 'The embed code is too long (more than {$a} characters).';
 $string['eventprogressreset'] = 'Viewing time reset';
+$string['eventreportviewed'] = 'Viewing report viewed';
 $string['eventviewingrequirementmet'] = 'Required viewing time met';
 $string['filterall'] = 'All';
 $string['filterstatus'] = 'Completion status';
@@ -56,7 +57,11 @@ $string['modulename_help'] = 'A tracked video shows an embedded video (an iframe
 
 Time on the page is counted whether the video is playing or paused; it is not a measure of what was watched.';
 $string['modulenameplural'] = 'Tracked videos';
+$string['noplayer'] = 'This activity cannot show its video at the moment, so viewing time is not recorded.';
+$string['noplayerlearner'] = 'This recording is unavailable at the moment, so your viewing time is not being counted. Please tell your teacher.';
+$string['noplayerteacher'] = 'The video cannot be shown: {$a} Learners\' viewing time is not being counted until the video can be shown again. Time already recorded is kept.';
 $string['notracking'] = 'Viewing time is recorded only for logged-in users.';
+$string['nottracked'] = 'Your time on this page is not recorded: only learners logged in as themselves have their viewing time recorded.';
 $string['overridden'] = '{$a} (overridden)';
 $string['pagetimeexplained'] = 'Viewing time (page time) is the time each learner has had this activity page open, added up over all their visits. It does not measure whether the video was playing or watched. Time can go unrecorded while a device sleeps, loses its connection or a browser pauses a background tab.';
 $string['pluginadministration'] = 'Tracked video administration';

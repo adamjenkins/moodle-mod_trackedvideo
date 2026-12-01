@@ -49,6 +49,9 @@ class tracker {
     /** @var int Most open sessions kept per user and activity; starting another drops the oldest. */
     public const MAX_OPEN_SESSIONS = 10;
 
+    /** @var int Seconds a heartbeat waits for the per-user lock before giving up (status busy). */
+    public const LOCK_TIMEOUT = 5;
+
     /** @var int A session with no heartbeat for this long has ended and is deleted. */
     public const SESSION_LIFETIME = HOURSECS;
 
@@ -68,6 +71,64 @@ class tracker {
      */
     public static function now(): int {
         return \core\di::get(\core\clock::class)->time();
+    }
+
+    /**
+     * Whether the current user's time on this activity is recorded: a learner (active enrolment with
+     * moodle/course:isincompletionreports, the population of the viewing report and of core's completion
+     * reports), logged in as themselves. Guests, staff previewing the page and anyone using "Log in as"
+     * are not tracked, so nobody else's presence earns a learner time or completion.
+     *
+     * @param \context_module $context Activity context.
+     * @return bool
+     */
+    public static function is_trackable(\context_module $context): bool {
+        global $USER;
+        if (!isloggedin() || isguestuser() || \core\session\manager::is_loggedinas()) {
+            return false;
+        }
+        return is_enrolled($context, $USER, 'moodle/course:isincompletionreports', true);
+    }
+
+    /**
+     * Whether the activity shows a video now: its embed code parses and its host is on the allowed list.
+     * Without a video no time is counted (owner's decision, 2026-12-01); time already earned is kept.
+     *
+     * @param \stdClass $trackedvideo Instance record (with embedcode).
+     * @return bool
+     */
+    public static function has_player(\stdClass $trackedvideo): bool {
+        return embed::parse((string)($trackedvideo->embedcode ?? ''))['error'] === null;
+    }
+
+    /**
+     * SQL fragment selecting the learners of a context (the report's population), for joins on userid.
+     *
+     * @param \context_module $context Activity context.
+     * @return array [sql, params]: a subquery returning column id.
+     */
+    public static function learners_sql(\context_module $context): array {
+        return get_enrolled_sql($context, 'moodle/course:isincompletionreports', 0, true);
+    }
+
+    /**
+     * Number of learners (the report's population) with credited time on an activity.
+     *
+     * @param \stdClass $trackedvideo Instance record.
+     * @param \context_module $context Activity context.
+     * @return int
+     */
+    public static function count_learners_with_time(\stdClass $trackedvideo, \context_module $context): int {
+        global $DB;
+        [$esql, $params] = self::learners_sql($context);
+        $params['tvid'] = $trackedvideo->id;
+        return $DB->count_records_sql(
+            "SELECT COUNT(1)
+               FROM {trackedvideo_progress} p
+               JOIN ({$esql}) je ON je.id = p.userid
+              WHERE p.trackedvideoid = :tvid AND p.totalseconds > 0",
+            $params
+        );
     }
 
     /**
@@ -126,7 +187,9 @@ class tracker {
             !$session || (int)$session->userid !== $userid || (int)$session->trackedvideoid !== (int)$trackedvideo->id
             || (int)$session->lastheartbeat < $now - self::SESSION_LIFETIME
         ) {
-            if ($session && (int)$session->userid === $userid) {
+            // Only an expired session of this user on this activity is removed; a token sent with the wrong
+            // activity leaves the session it belongs to alone.
+            if ($session && (int)$session->userid === $userid && (int)$session->trackedvideoid === (int)$trackedvideo->id) {
                 $DB->delete_records('trackedvideo_session', ['id' => $session->id]);
             }
             return ['status' => self::STATUS_RESTART, 'credited' => 0,
@@ -134,12 +197,13 @@ class tracker {
         }
 
         $factory = \core\lock\lock_config::get_lock_factory('mod_trackedvideo');
-        $lock = $factory->get_lock('progress_' . $trackedvideo->id . '_' . $userid, 5);
+        $lock = $factory->get_lock('progress_' . $trackedvideo->id . '_' . $userid, self::LOCK_TIMEOUT);
         if (!$lock) {
             return ['status' => self::STATUS_BUSY, 'credited' => 0,
                 'progress' => self::get_progress($trackedvideo, $userid)];
         }
         $justmet = false;
+        $firstbeat = false;
         try {
             // Read again inside the lock: a parallel request may have moved both rows.
             $session = $DB->get_record('trackedvideo_session', ['id' => $session->id]);
@@ -151,7 +215,10 @@ class tracker {
                 return ['status' => self::STATUS_DUPLICATE, 'credited' => 0,
                     'progress' => self::get_progress($trackedvideo, $userid)];
             }
+            $firstbeat = (int)$session->lastseq === 0;
             $now = self::now();
+            // Session and progress move together, or not at all.
+            $transaction = $DB->start_delegated_transaction();
             $progress = $DB->get_record('trackedvideo_progress', ['trackedvideoid' => $trackedvideo->id, 'userid' => $userid]);
             if (!$progress) {
                 $progress = (object)[
@@ -184,6 +251,7 @@ class tracker {
                 $justmet = true;
             }
             $DB->update_record('trackedvideo_progress', $progress);
+            $transaction->allow_commit();
         } finally {
             $lock->release();
         }
@@ -191,8 +259,10 @@ class tracker {
         if ($justmet) {
             self::trigger_met($trackedvideo, $cm, $userid, (int)$progress->totalseconds);
         }
-        if (!empty($progress->timereached)) {
-            // Also heals a completion state that missed an earlier update (rule switched on later).
+        if ($justmet || ($firstbeat && !empty($progress->timereached))) {
+            // When first met, and once per page session after that: the latter heals a completion state that
+            // missed the update (e.g. the rule was switched on later). Not on every heartbeat, because core's
+            // update_state() rebuilds the user's completion cache each time.
             self::update_completion($cm, $trackedvideo, $userid, COMPLETION_COMPLETE);
         }
         return ['status' => self::STATUS_OK, 'credited' => $credited, 'progress' => self::to_summary($progress, $trackedvideo)];
@@ -273,9 +343,9 @@ class tracker {
      * Reset viewing time for one user or for everyone, and recalculate their completion.
      *
      * Completion is recalculated through completion_info::update_state(): the time rule then reads
-     * incomplete, so a learner whose completion came from it becomes incomplete and core fires
-     * course_module_completion_updated with the new state. A completion that a teacher overrode, or that
-     * other rules (viewing) still satisfy, is kept by core.
+     * incomplete, and core requires every rule, so the learner becomes incomplete (even if "view" is also a
+     * rule) and core fires course_module_completion_updated with state 0. Only a completion that a teacher
+     * overrode is kept (core skips update_state() for an overridden complete state).
      *
      * @param \stdClass $trackedvideo Instance record.
      * @param \cm_info $cm Course module.

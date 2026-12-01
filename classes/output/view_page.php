@@ -35,7 +35,7 @@ class view_page implements named_templatable, renderable {
      *
      * @param \stdClass $trackedvideo Instance record.
      * @param \cm_info $cm Course module.
-     * @param bool $tracked Whether the current user's time is recorded (logged in, not a guest).
+     * @param bool $tracked Whether the current user's time is recorded (tracker::is_trackable()).
      */
     public function __construct(
         /** @var \stdClass Instance record. */
@@ -69,8 +69,17 @@ class view_page implements named_templatable, renderable {
         // Plain text: the template escapes it into the iframe's title attribute.
         $name = format_string($this->trackedvideo->name, true, ['context' => $context, 'escape' => false]);
         $data = embed::export_for_template((string)$this->trackedvideo->embedcode, $name);
+        if (!$data['hasplayer']) {
+            // No video, so no time is counted. Learners get a plain message; teachers who can fix it the reason.
+            $data['error'] = has_capability('moodle/course:manageactivities', $context)
+                ? get_string('noplayerteacher', 'mod_trackedvideo', $data['error'])
+                : get_string('noplayerlearner', 'mod_trackedvideo');
+        }
         $data['cmid'] = (int)$this->cm->id;
-        $data['tracked'] = $this->tracked;
+        // The tracking notice describes counting, which needs a learner and a video.
+        $data['tracked'] = $this->tracked && $data['hasplayer'];
+        $data['nottracked'] = !$this->tracked && isloggedin() && !isguestuser();
+        // Earned time stays visible to a learner even while no video can be shown.
         $data['showprogress'] = $this->tracked && !empty($this->trackedvideo->showprogress);
         if ($this->tracked) {
             $progress = tracker::get_progress($this->trackedvideo, (int)$USER->id);

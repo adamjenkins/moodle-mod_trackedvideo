@@ -39,9 +39,10 @@ $PAGE->set_url('/mod/trackedvideo/view.php', ['id' => $cm->id]);
 $PAGE->set_title(format_string($course->shortname) . ': ' . format_string($trackedvideo->name));
 $PAGE->set_heading(format_string($course->fullname));
 
-$tracked = isloggedin() && !isguestuser();
+$tracked = \mod_trackedvideo\local\tracker::is_trackable($context);
 $page = new \mod_trackedvideo\output\view_page($trackedvideo, $cm, $tracked);
-if ($tracked) {
+// Time is counted only while the page shows a video.
+if ($tracked && \mod_trackedvideo\local\tracker::has_player($trackedvideo)) {
     $PAGE->requires->js_call_amd('mod_trackedvideo/tracker', 'init', [
         (int)$cm->id,
         \mod_trackedvideo\local\tracker::HEARTBEAT_SECONDS,

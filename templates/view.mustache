@@ -22,6 +22,7 @@
     Context variables required for this template:
     * cmid - course module id
     * tracked - whether the user's time is recorded
+    * nottracked - logged in (not as guest) but not tracked: staff, or "Log in as"
     * showprogress - whether to show the viewing time
     * progresstext - "Viewing time: 10 of 45 minutes"
     * met - whether the requirement has been met
@@ -31,6 +32,7 @@
     {
         "cmid": 12,
         "tracked": true,
+        "nottracked": false,
         "showprogress": true,
         "progresstext": "Viewing time: 10 of 45 minutes",
         "met": false,
@@ -50,9 +52,12 @@
         <span data-region="progresstext">{{progresstext}}</span>
         <strong data-region="status">{{#met}}{{#str}}statuscomplete, mod_trackedvideo{{/str}}{{/met}}{{^met}}{{#str}}statusincomplete, mod_trackedvideo{{/str}}{{/met}}</strong>
     </div>
+    <div class="visually-hidden" aria-live="polite" data-region="announce"></div>
     {{/showprogress}}
     {{#tracked}}
-    <div class="visually-hidden" aria-live="polite" data-region="announce"></div>
     <p class="text-muted small mt-3 mb-0">{{#str}}trackingnotice, mod_trackedvideo{{/str}}</p>
     {{/tracked}}
+    {{#nottracked}}
+    <p class="text-muted small mt-3 mb-0">{{#str}}nottracked, mod_trackedvideo{{/str}}</p>
+    {{/nottracked}}
 </div>

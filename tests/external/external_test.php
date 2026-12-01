@@ -67,9 +67,43 @@ final class external_test extends \advanced_testcase {
         $this->assertFalse($beat['met']);
     }
 
-    public function test_guest_is_refused(): void {
+    /**
+     * Assert that starting a session is refused with the notracking error (past every access check before it).
+     */
+    private function assert_not_tracked(): void {
+        try {
+            start_session::execute((int)$this->instance->cmid);
+            $this->fail('Expected the notracking error');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('notracking', $e->errorcode);
+        }
+    }
+
+    public function test_guest_with_guest_access_is_not_tracked(): void {
+        global $DB;
+        // Guest access on, so require_login passes and only the guest check can refuse.
+        $DB->set_field('enrol', 'status', ENROL_INSTANCE_ENABLED, ['courseid' => $this->course->id, 'enrol' => 'guest']);
         $this->setGuestUser();
-        $this->expectException(\moodle_exception::class);
+        $this->assert_not_tracked();
+    }
+
+    public function test_log_in_as_is_not_tracked(): void {
+        $student = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $this->setAdminUser();
+        \core\session\manager::loginas((int)$student->id, \context_system::instance());
+        $this->assert_not_tracked();
+    }
+
+    public function test_teacher_is_not_tracked(): void {
+        $this->setUser($this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher'));
+        $this->assert_not_tracked();
+    }
+
+    public function test_suspended_learner_is_not_tracked(): void {
+        $generator = $this->getDataGenerator();
+        $student = $generator->create_and_enrol($this->course, 'student', null, 'manual', 0, 0, ENROL_USER_SUSPENDED);
+        $this->setUser($student);
+        $this->expectException(\require_login_exception::class);
         start_session::execute((int)$this->instance->cmid);
     }
 
@@ -107,6 +141,41 @@ final class external_test extends \advanced_testcase {
         $beat = heartbeat::execute((int)$this->instance->cmid, $token, 1);
         $this->assertSame('restart', $beat['status']);
         $this->assertSame(0, $beat['totalseconds']);
+    }
+
+    public function test_no_video_no_time_and_time_resumes_when_it_is_back(): void {
+        global $DB;
+        $clock = $this->mock_clock_with_frozen(1800000000);
+        $student = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $this->setUser($student);
+        $cmid = (int)$this->instance->cmid;
+        $token = start_session::execute($cmid)['token'];
+        $clock->bump(15);
+        $this->assertSame(15, heartbeat::execute($cmid, $token, 1)['totalseconds']);
+
+        // The administrator removes the host: the page shows no video, and the server credits nothing.
+        set_config('allowedhosts', 'player.vimeo.com', 'mod_trackedvideo');
+        $clock->bump(15);
+        try {
+            heartbeat::execute($cmid, $token, 2);
+            $this->fail('Expected the noplayer error');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('noplayer', $e->errorcode);
+        }
+        try {
+            start_session::execute($cmid);
+            $this->fail('Expected the noplayer error');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('noplayer', $e->errorcode);
+        }
+        $this->assertSame(15, (int)$DB->get_field('trackedvideo_progress', 'totalseconds', ['userid' => $student->id]));
+
+        // The host is allowed again: a new page counts again; the time already earned was kept.
+        set_config('allowedhosts', 'www.youtube-nocookie.com', 'mod_trackedvideo');
+        $clock->bump(HOURSECS);
+        $token = start_session::execute($cmid)['token'];
+        $clock->bump(15);
+        $this->assertSame(30, heartbeat::execute($cmid, $token, 1)['totalseconds']);
     }
 
     public function test_wrong_module_type_is_refused(): void {

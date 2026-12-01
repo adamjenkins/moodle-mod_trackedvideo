@@ -44,14 +44,22 @@ let wasmet = null;
 /** @type {?number} Minutes shown at the last update. */
 let shownminutes = null;
 
+/** @type {number} Milliseconds after which a request counts as failed, so a hung request cannot stop the heartbeat. */
+const REQUEST_TIMEOUT = 20000;
+
 /**
- * Call one external function, as a native promise.
+ * Call one external function, as a native promise that fails after REQUEST_TIMEOUT.
  *
  * @param {string} methodname Function name.
  * @param {Object} args Arguments.
  * @returns {Promise}
  */
-const call = (methodname, args) => Promise.resolve(Ajax.call([{methodname, args}])[0]);
+const call = (methodname, args) => Promise.race([
+    Promise.resolve(Ajax.call([{methodname, args}])[0]),
+    new Promise((resolve, reject) => {
+        window.setTimeout(() => reject(new Error('timeout')), REQUEST_TIMEOUT);
+    }),
+]);
 
 /**
  * Show the credited time and the status.

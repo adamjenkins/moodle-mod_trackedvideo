@@ -62,7 +62,8 @@ class restore_trackedvideo_activity_structure_step extends restore_activity_stru
             'introformat' => (int)($data->introformat ?? FORMAT_HTML),
             'embedcode' => \core_text::substr(trim((string)($data->embedcode ?? '')), 0, \mod_trackedvideo\local\embed::MAX_LENGTH),
             'durationseconds' => min($limit, max(0, (int)($data->durationseconds ?? 0))),
-            'requiredseconds' => min($limit, max(0, (int)($data->requiredseconds ?? 0))),
+            // As the form: no required time given means the recording duration.
+            'requiredseconds' => min($limit, max(0, (int)($data->requiredseconds ?? 0) ?: (int)($data->durationseconds ?? 0))),
             'showprogress' => empty($data->showprogress) ? 0 : 1,
             'completionrequiredtime' => empty($data->completionrequiredtime) ? 0 : 1,
             'timecreated' => (int)($data->timecreated ?? time()),

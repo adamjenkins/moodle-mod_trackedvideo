@@ -36,8 +36,36 @@ Feature: Show an embedded video, record time on the page and report it
     And "iframe[src='https://www.youtube-nocookie.com/embed/abc123'][title='Week 3 recording']" "css_element" should exist
     And "iframe[onload]" "css_element" should not exist
     And I should see "Other code in the embed code (2 element(s)"
+    And I set the field "Required viewing time (minutes)" to "1.5"
+    And I press "Save and display"
+    And I should see "Enter a whole number of minutes from 0 to 10080."
+    And I set the field "Required viewing time (minutes)" to "45"
     And I press "Save and display"
     And "iframe[src='https://www.youtube-nocookie.com/embed/abc123'][title='Week 3 recording']" "css_element" should exist
+    And I should see "Your time on this page is not recorded"
+    And I should not see "Viewing time:"
+
+  Scenario: A teacher without the manage capability keeps the embed code but can change other settings
+    Given the following "activities" exist:
+      | activity     | name         | course | idnumber | requiredminutes |
+      | trackedvideo | Week 5 video | C1     | tv5      | 45              |
+    And the following "permission overrides" exist:
+      | capability             | permission | role           | contextlevel    | reference |
+      | mod/trackedvideo:manage | Prohibit   | editingteacher | Activity module | tv5       |
+    And the following config values are set as admin:
+      | allowedhosts | player.vimeo.com | mod_trackedvideo |
+    When I am on the "Week 5 video" "trackedvideo activity editing" page logged in as "teacher1"
+    Then "Preview video" "button" should not exist
+    And I set the field "Name" to "Week 5 video renamed"
+    And I press "Save and display"
+    And I should see "Week 5 video renamed"
+
+  Scenario: Students cannot open the viewing report
+    Given the following "activities" exist:
+      | activity     | name         | course | idnumber | requiredminutes |
+      | trackedvideo | Week 6 video | C1     | tv6      | 45              |
+    When I am on the "Week 6 video" "trackedvideo activity" page logged in as "student1"
+    Then "Viewing report" "link" should not exist
     And I should see "Viewing time: 0 of 45 minutes"
 
   Scenario: A video from a host that is no longer allowed is not shown
@@ -47,8 +75,15 @@ Feature: Show an embedded video, record time on the page and report it
     And the following config values are set as admin:
       | allowedhosts | player.vimeo.com | mod_trackedvideo |
     When I am on the "Week 3 video" "trackedvideo activity" page logged in as "student1"
-    Then I should see "Videos from www.youtube-nocookie.com are not allowed on this site."
+    Then I should see "This recording is unavailable at the moment, so your viewing time is not being counted."
+    And I should see "Viewing time: 0 of 45 minutes"
+    And I should not see "This activity records how long you have this page open"
     And "iframe" "css_element" should not exist
+    And I am on the "Week 3 video" "trackedvideo activity" page logged in as "teacher1"
+    And I should see "Videos from www.youtube-nocookie.com are not allowed on this site."
+    And I should see "Learners' viewing time is not being counted until the video can be shown again."
+    And I navigate to "Viewing report" in current page administration
+    And I should see "Learners' viewing time is not being counted until the video can be shown again."
 
   @javascript
   Scenario: Page time accumulates to completion, survives a return visit and shows in the report
@@ -76,6 +111,12 @@ Feature: Show an embedded video, record time on the page and report it
     And I set the field "Completion status" to "Complete"
     And I should see "Sam Student"
     And I should not see "Zoe Zero"
+    And I click on "Reset" "link" in the "Sam Student" "table_row"
+    And I press "Continue"
+    And I should see "Viewing time reset for 1 user(s)."
+    And I set the field "Completion status" to "Incomplete"
+    And I should see "Sam Student"
+    And I should see "Zoe Zero"
 
   @javascript @accessibility
   Scenario: The activity page meets accessibility standards

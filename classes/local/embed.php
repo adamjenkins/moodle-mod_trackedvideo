@@ -38,10 +38,10 @@ class embed {
         'picture-in-picture', 'web-share',
     ];
 
-    /** @var string[] Referrer policies kept from the pasted code. */
+    /** @var string[] Referrer policies kept from the pasted code (none that sends more than the browser default). */
     public const REFERRER_POLICIES = [
-        'no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin',
-        'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url',
+        'no-referrer', 'origin', 'origin-when-cross-origin', 'same-origin', 'strict-origin',
+        'strict-origin-when-cross-origin',
     ];
 
     /** @var float Height as a percentage of width when the code gives no usable size (16:9). */
@@ -236,7 +236,8 @@ class embed {
         $parts = @parse_url($src);
         if (
             $src === '' || !$parts || empty($parts['host']) || strtolower($parts['scheme'] ?? '') !== 'https'
-            || isset($parts['user']) || isset($parts['pass']) || preg_match('/[\s<>"\'\x60\\\\]/', $src)
+            || isset($parts['user']) || isset($parts['pass'])
+            || (isset($parts['port']) && (int)$parts['port'] !== 443) || preg_match('/[\s<>"\'\x60\\\\]/', $src)
         ) {
             return ['error' => 'embederror_nothttps', 'errorparam' => null, 'src' => null];
         }

@@ -107,8 +107,10 @@ function trackedvideo_update_instance($data, $mform = null) {
     $record->name = $data->name;
     $record->intro = $data->intro ?? '';
     $record->introformat = $data->introformat ?? FORMAT_HTML;
-    // A teacher without mod/trackedvideo:manage sees the embed code frozen, and it is not submitted.
-    if (isset($data->embedcode)) {
+    // A teacher without mod/trackedvideo:manage sees the embed code frozen; formslib still hands back the stored
+    // value, and it is not written.
+    $context = context_module::instance($data->coursemodule);
+    if (isset($data->embedcode) && has_capability('mod/trackedvideo:manage', $context)) {
         $record->embedcode = trim((string)$data->embedcode);
     }
     $record->timemodified = time();

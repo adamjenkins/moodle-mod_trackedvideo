@@ -64,6 +64,53 @@ final class output_test extends \advanced_testcase {
         $this->assertStringNotContainsString('[[', $preview);
     }
 
+    public function test_staff_see_a_not_tracked_note_and_hidden_progress_has_no_announcement(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $instance = $this->getDataGenerator()->create_module('trackedvideo', ['course' => $course->id, 'showprogress' => 0]);
+        $tv = $DB->get_record('trackedvideo', ['id' => $instance->id]);
+        $cm = get_fast_modinfo($course->id)->get_cm($instance->cmid);
+        $PAGE->set_url('/mod/trackedvideo/view.php', ['id' => $cm->id]);
+
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+        $this->assertFalse(\mod_trackedvideo\local\tracker::is_trackable(\context_module::instance($cm->id)));
+        $html = $PAGE->get_renderer('core')->render(new view_page($tv, $cm, false));
+        $this->assertStringContainsString(get_string('nottracked', 'mod_trackedvideo'), $html);
+
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        $this->assertTrue(\mod_trackedvideo\local\tracker::is_trackable(\context_module::instance($cm->id)));
+        $html = $PAGE->get_renderer('core')->render(new view_page($tv, $cm, true));
+        $this->assertStringNotContainsString('data-region="announce"', $html);
+        $this->assertStringNotContainsString('Viewing time', $html);
+        $this->assertStringContainsString(get_string('trackingnotice', 'mod_trackedvideo'), $html);
+    }
+
+    public function test_no_video_messages(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        set_config('allowedhosts', 'player.vimeo.com', 'mod_trackedvideo');
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $instance = $this->getDataGenerator()->create_module('trackedvideo', ['course' => $course->id]);
+        $tv = $DB->get_record('trackedvideo', ['id' => $instance->id]);
+        $cm = get_fast_modinfo($course->id)->get_cm($instance->cmid);
+        $PAGE->set_url('/mod/trackedvideo/view.php', ['id' => $cm->id]);
+        $this->assertFalse(\mod_trackedvideo\local\tracker::has_player($tv));
+
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        $html = $PAGE->get_renderer('core')->render(new view_page($tv, $cm, true));
+        $this->assertStringContainsString(get_string('noplayerlearner', 'mod_trackedvideo'), $html);
+        $this->assertStringContainsString('role="alert"', $html);
+        $this->assertStringContainsString('Viewing time: 0 of 45 minutes', $html);
+        $this->assertStringNotContainsString(get_string('trackingnotice', 'mod_trackedvideo'), $html);
+        $this->assertStringNotContainsString('<iframe', $html);
+
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+        $html = $PAGE->get_renderer('core')->render(new view_page($tv, $cm, false));
+        $this->assertStringContainsString('www.youtube-nocookie.com are not allowed', $html);
+        $this->assertStringContainsString('not being counted until the video can be shown again', $html);
+    }
+
     public function test_guest_sees_no_progress(): void {
         global $DB, $PAGE;
         $this->resetAfterTest();
@@ -136,5 +183,8 @@ final class output_test extends \advanced_testcase {
         }
         ob_end_clean();
         $this->assertSame("'=HYPERLINK(\"x\") Watcher", $table->col_fullname($DB->get_record('user', ['id' => $watcher->id])));
+
+        // A download has no Actions column (out() would end the process here, so the columns are read instead).
+        $this->assertNotContains('actions', $table->get_column_names());
     }
 }
