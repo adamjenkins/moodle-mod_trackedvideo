@@ -125,3 +125,25 @@ Feature: Show an embedded video, record time on the page and report it
       | trackedvideo | Week 4 video | C1     | tv3      | 45              |
     When I am on the "Week 4 video" "trackedvideo activity" page logged in as "student1"
     Then the page should meet accessibility standards
+
+  @javascript
+  Scenario: A teacher resets viewing time with the keyboard only
+    Given the following "activities" exist:
+      | activity     | name         | course | idnumber | requiredminutes | completion | completionrequiredtime |
+      | trackedvideo | Week 7 video | C1     | tv7      | 45              | 2          | 1                      |
+    And I am on the "Week 7 video" "trackedvideo activity" page logged in as "student1"
+    And I wait "20" seconds
+    And I am on the "Week 7 video" "trackedvideo activity" page logged in as "teacher1"
+    And I navigate to "Viewing report" in current page administration
+    And I should see "Sam Student"
+    When I press tab key in "Download" "button"
+    Then the focused element is "Reset everyone's viewing time" "button"
+    And I press the enter key
+    And I should see "Reset the viewing time of every user on this activity to zero?"
+    # "press tab key in" clicks first: start from the message text, which is not a control.
+    And I press tab key in "Reset the viewing time of every user on this activity to zero?" "text"
+    And the focused element is "Cancel" "button"
+    And I press the tab key
+    And the focused element is "Continue" "button"
+    And I press the enter key
+    And I should see "Viewing time reset for 1 user(s)."
