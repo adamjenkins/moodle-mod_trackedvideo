@@ -1,0 +1,45 @@
+{{!
+    This file is part of Moodle - https://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_trackedvideo/preview
+
+    Preview of the embed code in the activity settings form.
+
+    Context variables required for this template:
+    * discarded - whether markup other than the iframe was dropped
+    * discardedcount - how many elements were dropped
+    * hasplayer, src, title, allow, referrerpolicy, ratio, error - see mod_trackedvideo/player
+
+    Example context (json):
+    {
+        "discarded": true,
+        "discardedcount": 2,
+        "hasplayer": true,
+        "src": "https://player.vimeo.com/video/123",
+        "title": "Week 3 lecture",
+        "allow": "autoplay; fullscreen; picture-in-picture",
+        "referrerpolicy": "",
+        "ratio": "56.2500",
+        "error": ""
+    }
+}}
+<div class="mod-trackedvideo-preview w-100">
+    {{> mod_trackedvideo/player }}
+    {{#discarded}}
+    <p class="text-muted small mt-2 mb-0">{{#str}}embeddiscarded, mod_trackedvideo, {{discardedcount}}{{/str}}</p>
+    {{/discarded}}
+</div>

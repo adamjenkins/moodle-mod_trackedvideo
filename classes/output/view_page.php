@@ -1,0 +1,95 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+namespace mod_trackedvideo\output;
+
+use core\output\named_templatable;
+use core\output\renderable;
+use core\output\renderer_base;
+use mod_trackedvideo\local\embed;
+use mod_trackedvideo\local\tracker;
+
+/**
+ * The activity page: the player, the learner's viewing time and what is recorded.
+ *
+ * @package    mod_trackedvideo
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class view_page implements named_templatable, renderable {
+    /**
+     * Constructor.
+     *
+     * @param \stdClass $trackedvideo Instance record.
+     * @param \cm_info $cm Course module.
+     * @param bool $tracked Whether the current user's time is recorded (logged in, not a guest).
+     */
+    public function __construct(
+        /** @var \stdClass Instance record. */
+        protected \stdClass $trackedvideo,
+        /** @var \cm_info Course module. */
+        protected \cm_info $cm,
+        /** @var bool Whether the user's time is recorded. */
+        protected bool $tracked
+    ) {
+    }
+
+    /**
+     * Template name.
+     *
+     * @param renderer_base $renderer
+     * @return string
+     */
+    public function get_template_name(renderer_base $renderer): string {
+        return 'mod_trackedvideo/view';
+    }
+
+    /**
+     * Template context.
+     *
+     * @param renderer_base $output
+     * @return array
+     */
+    public function export_for_template(renderer_base $output): array {
+        global $USER;
+        $context = \context_module::instance($this->cm->id);
+        $name = format_string($this->trackedvideo->name, true, ['context' => $context]);
+        $data = embed::export_for_template((string)$this->trackedvideo->embedcode, $name);
+        $data['cmid'] = (int)$this->cm->id;
+        $data['tracked'] = $this->tracked;
+        $data['showprogress'] = $this->tracked && !empty($this->trackedvideo->showprogress);
+        if ($this->tracked) {
+            $progress = tracker::get_progress($this->trackedvideo, (int)$USER->id);
+            $data['progresstext'] = self::progress_text($progress->totalseconds, $progress->requiredseconds);
+            $data['met'] = $progress->met;
+        }
+        return $data;
+    }
+
+    /**
+     * "10 of 45 minutes" (whole minutes, rounded down, so it never shows the requirement early).
+     *
+     * @param int $totalseconds Credited seconds.
+     * @param int $requiredseconds Required seconds.
+     * @return string
+     */
+    public static function progress_text(int $totalseconds, int $requiredseconds): string {
+        return get_string('progresstext', 'mod_trackedvideo', (object)[
+            'minutes' => intdiv($totalseconds, MINSECS),
+            'required' => intdiv($requiredseconds + MINSECS - 1, MINSECS),
+        ]);
+    }
+}

@@ -1,0 +1,51 @@
+{{!
+    This file is part of Moodle - https://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_trackedvideo/player
+
+    The embedded player, rebuilt from the checked embed code, or the reason it cannot be shown.
+
+    Context variables required for this template:
+    * hasplayer - whether the embed code can be used
+    * src - https URL on an allowed host
+    * title - accessible title of the iframe
+    * allow - permissions policy features
+    * referrerpolicy - optional referrer policy
+    * ratio - height as a percentage of width
+    * error - message when hasplayer is false
+
+    Example context (json):
+    {
+        "hasplayer": true,
+        "src": "https://www.youtube-nocookie.com/embed/abc123",
+        "title": "Week 3 lecture",
+        "allow": "autoplay; encrypted-media; fullscreen; picture-in-picture",
+        "referrerpolicy": "strict-origin-when-cross-origin",
+        "ratio": "56.2500",
+        "error": ""
+    }
+}}
+<div class="mod-trackedvideo-player">
+{{#hasplayer}}
+    <div class="ratio" style="--bs-aspect-ratio: {{ratio}}%;">
+        <iframe src="{{src}}" title="{{title}}" allow="{{allow}}" allowfullscreen{{#referrerpolicy}} referrerpolicy="{{referrerpolicy}}"{{/referrerpolicy}}></iframe>
+    </div>
+{{/hasplayer}}
+{{^hasplayer}}
+    <div class="alert alert-warning" role="alert">{{error}}</div>
+{{/hasplayer}}
+</div>
