@@ -127,6 +127,55 @@ final class tracker_test extends \advanced_testcase {
         $this->assertSame(60, $result['credited']);
     }
 
+    public function test_only_the_seconds_the_page_counted_are_credited(): void {
+        [$tv, $cm] = $this->make_activity();
+        $userid = (int)$this->student->id;
+        $session = tracker::start_session($tv, $userid);
+        $this->clock->bump(15);
+        $result = tracker::heartbeat($tv, $cm, $userid, $session->token, 1, [], 0, -1, 15);
+        $this->assertSame(15, $result['credited']);
+        // Paused (or hidden) after 4 seconds of the next 15.
+        $this->clock->bump(15);
+        $result = tracker::heartbeat($tv, $cm, $userid, $session->token, 2, [], 0, -1, 4);
+        $this->assertSame(4, $result['credited']);
+        $this->clock->bump(15);
+        $result = tracker::heartbeat($tv, $cm, $userid, $session->token, 3, [], 0, -1, 0);
+        $this->assertSame(0, $result['credited']);
+        // The page cannot claim more than the server's clock allows.
+        $this->clock->bump(15);
+        $result = tracker::heartbeat($tv, $cm, $userid, $session->token, 4, [], 0, -1, 600);
+        $this->assertSame(15, $result['credited']);
+        $this->assertSame(34, $result['progress']->totalseconds);
+    }
+
+    public function test_a_hidden_page_leaves_the_time_to_a_showing_one(): void {
+        [$tv, $cm] = $this->make_activity();
+        $userid = (int)$this->student->id;
+        $hidden = tracker::start_session($tv, $userid);
+        $showing = tracker::start_session($tv, $userid);
+        $this->clock->bump(15);
+        $result = tracker::heartbeat($tv, $cm, $userid, $hidden->token, 1, [], 0, -1, 0);
+        $this->assertSame(0, $result['credited']);
+        $result = tracker::heartbeat($tv, $cm, $userid, $showing->token, 1, [], 0, -1, 15);
+        $this->assertSame(15, $result['credited']);
+        // Both counting: wall-clock time is still credited once.
+        $this->clock->bump(15);
+        tracker::heartbeat($tv, $cm, $userid, $hidden->token, 2, [], 0, -1, 15);
+        $result = tracker::heartbeat($tv, $cm, $userid, $showing->token, 2, [], 0, -1, 15);
+        $this->assertSame(0, $result['credited']);
+        $this->assertSame(30, $result['progress']->totalseconds);
+    }
+
+    public function test_the_counting_note_follows_the_settings(): void {
+        $this->assertSame('countnote_playingvisible', tracker::count_note(true));
+        $this->assertSame('countnote_pagevisible', tracker::count_note(false));
+        set_config('countvisible', 0, 'mod_trackedvideo');
+        $this->assertSame('countnote_playing', tracker::count_note(true));
+        $this->assertSame('countnote_page', tracker::count_note(false));
+        set_config('countplaying', 0, 'mod_trackedvideo');
+        $this->assertSame('countnote_page', tracker::count_note(true));
+    }
+
     public function test_duplicate_and_replayed_heartbeats_credit_nothing(): void {
         [$tv, $cm] = $this->make_activity();
         $session = tracker::start_session($tv, (int)$this->student->id);

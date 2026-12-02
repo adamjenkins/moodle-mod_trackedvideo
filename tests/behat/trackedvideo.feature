@@ -115,8 +115,23 @@ Feature: Show an embedded video, record time on the page and report it
     And I should see "Learners' viewing time is not being counted until the video can be shown again."
 
   @javascript
-  Scenario: Page time accumulates to completion, survives a return visit and shows in the report
+  Scenario: With the play-only rule, time on the page does not count while the video is not playing
     Given the following "activities" exist:
+      | activity     | name       | course | idnumber | requiredminutes | completion | completionrequiredtime |
+      | trackedvideo | Short clip | C1     | tv2      | 1               | 2          | 1                      |
+    When I am on the "Short clip" "trackedvideo activity" page logged in as "student1"
+    Then I should see "Viewing time counts while the video plays and the page is showing on screen."
+    And I wait "35" seconds
+    And I should see "Viewing time: 0 of 1 minutes"
+    And I am on the "Short clip" "trackedvideo activity" page logged in as "teacher1"
+    And I navigate to "Viewing report" in current page administration
+    And I should see "Viewing time counts while the video plays and the page is showing on screen."
+
+  @javascript
+  Scenario: Page time accumulates to completion, survives a return visit and shows in the report
+    Given the following config values are set as admin:
+      | countplaying | 0 | mod_trackedvideo |
+    And the following "activities" exist:
       | activity     | name       | course | idnumber | requiredminutes | completion | completionrequiredtime |
       | trackedvideo | Short clip | C1     | tv2      | 1               | 2          | 1                      |
     When I am on the "Short clip" "trackedvideo activity" page logged in as "student1"
@@ -124,6 +139,7 @@ Feature: Show an embedded video, record time on the page and report it
     And I should see "Incomplete" in the "[data-region='status']" "css_element"
     And I should see "Watched: 0% of the video"
     And I should see "This activity records which parts of the video you play, and how long you have this page open"
+    And I should see "Viewing time counts while the page is showing on screen, whether the video is playing or not."
     And I wait "80" seconds
     And I should see "Viewing time: 1 of 1 minutes"
     And I should see "Complete" in the "[data-region='status']" "css_element"
@@ -189,6 +205,8 @@ Feature: Show an embedded video, record time on the page and report it
     And I should see "Read the video length automatically"
     And I should see "Continue where learners left off"
     And I should see "Show watched parts in the viewing report"
+    And I should see "Count only while the page is showing"
+    And I should see "Count viewing time only while the video plays"
     And I set the field "Show watched parts in the viewing report" to "0"
     And I press "Save changes"
     And I should see "Changes saved"

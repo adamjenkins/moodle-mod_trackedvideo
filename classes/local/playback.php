@@ -75,6 +75,12 @@ class playback {
     /** @var string Admin setting: the viewing report shows each learner's watched parts as a bar. */
     public const FEATURE_WATCHEDBAR = 'watchedbar';
 
+    /** @var string Admin setting: time and playback count only while the page is showing on screen (any host). */
+    public const FEATURE_COUNTVISIBLE = 'countvisible';
+
+    /** @var string Admin setting: for YouTube and Vimeo, viewing time counts only while the video plays. */
+    public const FEATURE_COUNTPLAYING = 'countplaying';
+
     /** @var int Longest video handled, in seconds (the form's longest duration, one week). */
     public const MAX_SECONDS = 10080 * 60;
 

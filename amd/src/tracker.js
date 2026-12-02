@@ -20,6 +20,10 @@
  * YouTube or Vimeo player, each heartbeat also carries the ranges of the video played since the previous one
  * (mod_trackedvideo/playback), and the server credits them within what the time on the page allows.
  *
+ * The page also measures how many seconds since its previous heartbeat counted by the site's rules (only while
+ * the page is showing; for YouTube and Vimeo only while the video plays) and sends that. The server credits no
+ * more than it, nor more than its own clock allows.
+ *
  * @module     mod_trackedvideo/tracker
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -49,6 +53,17 @@ let shownminutes = null;
 let shownpercent = null;
 /** @type {?Object} Playback recorder, null when the video does not report playback. */
 let recorder = null;
+/** @type {{visibleonly: boolean, playingonly: boolean}} The site's counting rules. */
+let rules = {visibleonly: false, playingonly: false};
+/** @type {number} Milliseconds that counted since the last heartbeat was sent. */
+let activems = 0;
+/** @type {number} Time of the last sample. */
+let sampledat = Date.now();
+/** @type {boolean} Whether the page was counting at the last sample. */
+let counting = false;
+
+/** @type {number} Milliseconds between samples of whether the page is counting. */
+const SAMPLE_MS = 1000;
 
 /** @type {number} Milliseconds after which a request counts as failed, so a hung request cannot stop the heartbeat. */
 const REQUEST_TIMEOUT = 20000;
@@ -66,6 +81,46 @@ const call = (methodname, args) => Promise.race([
         window.setTimeout(() => reject(new Error('timeout')), REQUEST_TIMEOUT);
     }),
 ]);
+
+/**
+ * Whether time counts now, by the site's rules. Without a readable player, the video's state is unknown and
+ * time on the page counts.
+ *
+ * @returns {boolean}
+ */
+const countsNow = () => {
+    if (rules.visibleonly && document.hidden) {
+        return false;
+    }
+    if (rules.playingonly && recorder) {
+        return recorder.playing();
+    }
+    return true;
+};
+
+/**
+ * Add the time since the last sample if the page was counting through it, then note whether it counts now.
+ */
+const sample = () => {
+    const now = Date.now();
+    if (counting) {
+        activems += Math.max(0, now - sampledat);
+    }
+    sampledat = now;
+    counting = countsNow();
+};
+
+/**
+ * Take the whole seconds that counted, keeping the remainder for the next heartbeat.
+ *
+ * @returns {number}
+ */
+const takeActive = () => {
+    sample();
+    const seconds = Math.floor(activems / 1000);
+    activems -= seconds * 1000;
+    return seconds;
+};
 
 /**
  * Show the credited time and the status.
@@ -135,26 +190,32 @@ const beat = async() => {
         }
         seq += 1;
         const ranges = recorder ? recorder.take() : [];
+        const activeseconds = takeActive();
         let result;
         try {
             result = await call('mod_trackedvideo_heartbeat', {
-                cmid, token, seq, ranges, duration: playerDuration(), position: playerPosition(),
+                cmid, token, seq, ranges, duration: playerDuration(), position: playerPosition(), activeseconds,
             });
         } catch (e) {
-            // Not sent (or the answer was lost): send the ranges again with the next heartbeat.
+            // Not sent (or the answer was lost): send the ranges and the counted time again with the next heartbeat.
             if (recorder) {
                 recorder.restore(ranges);
             }
+            activems += activeseconds * 1000;
             throw e;
         }
-        if (result.status === 'busy' && recorder) {
-            recorder.restore(ranges);
+        if (result.status === 'busy') {
+            if (recorder) {
+                recorder.restore(ranges);
+            }
+            activems += activeseconds * 1000;
         }
         if (result.status === 'restart') {
-            // Playback from the ended session is not carried into a new one.
+            // Playback and counted time from the ended session are not carried into a new one.
             if (recorder) {
                 recorder.discard();
             }
+            activems = 0;
             token = null;
             await start();
             return;
@@ -196,7 +257,9 @@ const farewell = () => {
     const url = M.cfg.wwwroot + '/lib/ajax/service.php?sesskey=' + encodeURIComponent(M.cfg.sesskey) +
         '&info=mod_trackedvideo_heartbeat';
     const ranges = recorder ? recorder.take() : [];
-    const args = {cmid, token, seq, ranges, duration: playerDuration(), position: playerPosition()};
+    const args = {
+        cmid, token, seq, ranges, duration: playerDuration(), position: playerPosition(), activeseconds: takeActive(),
+    };
     const body = JSON.stringify([{index: 0, methodname: 'mod_trackedvideo_heartbeat', args}]);
     navigator.sendBeacon(url, new Blob([body], {type: 'application/json'}));
     token = null;
@@ -208,14 +271,23 @@ const farewell = () => {
  * @param {number} coursemoduleid Course module id.
  * @param {number} intervalseconds Seconds between heartbeats.
  * @param {string} provider Player API to read playback from: 'youtube', 'vimeo', or '' for none.
+ * @param {{visibleonly: boolean, playingonly: boolean}} countrules The site's rules: count only while the page is
+ *     showing; for YouTube and Vimeo, count only while the video plays.
  */
-export const init = (coursemoduleid, intervalseconds, provider) => {
+export const init = (coursemoduleid, intervalseconds, provider, countrules) => {
     cmid = coursemoduleid;
     intervalms = Math.max(5, intervalseconds) * 1000;
+    rules = {
+        visibleonly: !!(countrules && countrules.visibleonly),
+        playingonly: !!(countrules && countrules.playingonly),
+    };
+    sample();
+    window.setInterval(sample, SAMPLE_MS);
+    document.addEventListener('visibilitychange', sample);
     const iframe = document.querySelector('[data-region="mod-trackedvideo"] iframe[data-region="player"]');
     if (provider && iframe) {
         // If the player API cannot be loaded (blocked, offline), only the time on the page is counted.
-        watch(iframe, provider).then((r) => {
+        watch(iframe, provider, rules.visibleonly).then((r) => {
             recorder = r;
             return r;
         }).catch(() => null);

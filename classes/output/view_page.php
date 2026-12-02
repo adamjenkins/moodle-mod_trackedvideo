@@ -95,6 +95,12 @@ class view_page implements named_templatable, renderable {
         }
         $data['tracked'] = $data['tracked'] && empty($data['tracksplayback']);
         $data['trackedplayback'] = $this->tracked && $data['hasplayer'] && !empty($data['tracksplayback']);
+        if ($data['tracked'] || $data['trackedplayback']) {
+            $data['countnote'] = get_string(
+                \mod_trackedvideo\local\tracker::count_note(\mod_trackedvideo\local\playback::tracks_playback($this->trackedvideo)),
+                'mod_trackedvideo'
+            );
+        }
         return $data;
     }
 

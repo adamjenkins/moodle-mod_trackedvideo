@@ -1,4 +1,11 @@
-# Tracked video, unreleased (2026120200)
+# Tracked video, unreleased (2026120201)
+
+- Viewing time and playback count only while the page is showing on screen (not in a background tab,
+  a minimised window or on a locked screen). Site setting, on by default.
+- For YouTube and Vimeo, viewing time counts only while the video plays. Site setting, on by default.
+  The page and the viewing report say which rule applies.
+- Playback is measured at the player's own speed instead of a flat 2x allowance, so short seeks
+  forward no longer count as played.
 
 - Playback tracking for YouTube and Vimeo videos: the page reads the player through its API and
   reports which seconds of the video played; each second counts once, and seeking forward counts

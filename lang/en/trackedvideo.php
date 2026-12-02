@@ -37,11 +37,19 @@ $string['complete'] = 'Complete';
 $string['completiondetail:requiredtime'] = 'Spend {$a} minutes on the page';
 $string['completiondetail:watchpercent'] = 'Watch {$a}% of the video';
 $string['completionrequiredtime'] = 'Spend the required viewing time on the activity page';
-$string['completionrequiredtime_help'] = 'The activity is marked complete once the learner\'s time on the activity page reaches the required viewing time. Time counts while the page is open, whether the video is playing or not.';
+$string['completionrequiredtime_help'] = 'The activity is marked complete once the learner\'s time on the activity page reaches the required viewing time. Time counts while the page is open; by default only while it is showing on screen, and for YouTube and Vimeo videos only while the video plays (the site administrator can change both).';
 $string['completionstatus'] = 'Completion status';
 $string['completionwatchpercent'] = 'Watch at least this percentage of the video';
 $string['completionwatchpercent_help'] = 'The activity is marked complete once the learner has played this percentage of the video. Each part of the video counts once, however often it is replayed, and parts skipped by moving the slider forward do not count. Playback is reported by the YouTube and Vimeo players only; for videos from other hosts, use the viewing time rule.';
 $string['completionwatchpercentvalue'] = 'Percentage of the video';
+$string['countnote_page'] = 'Viewing time counts while the page is open, whether the video is playing or not.';
+$string['countnote_pagevisible'] = 'Viewing time counts while the page is showing on screen, whether the video is playing or not.';
+$string['countnote_playing'] = 'Viewing time counts while the video plays.';
+$string['countnote_playingvisible'] = 'Viewing time counts while the video plays and the page is showing on screen.';
+$string['countplaying'] = 'Count viewing time only while the video plays';
+$string['countplaying_desc'] = 'For YouTube and Vimeo videos, viewing time counts only while the video is playing, not while it is paused, stopped or finished. If the player cannot be read (for example, a browser extension blocks it), time on the page counts as for other hosts. While this is off, viewing time counts while the page is open, as for other hosts.';
+$string['countvisible'] = 'Count only while the page is showing';
+$string['countvisible_desc'] = 'Viewing time and playback count only while the activity page is showing on screen: not while it is in a background tab, the window is minimised or the screen is locked. Applies to every host.';
 $string['durationfromvideo'] = 'The video is {$a->length} long: the recording duration was set to {$a->minutes} minutes.';
 $string['durationfromvideokept'] = 'The video is {$a->length} long (about {$a->minutes} minutes). The recording duration you entered was kept.';
 $string['durationminutes'] = 'Recording duration (minutes)';
@@ -88,7 +96,7 @@ $string['modulename_help'] = 'A tracked video shows an embedded video (an iframe
 
 The activity can be marked complete automatically once a learner has played a percentage of the video (YouTube and Vimeo), spent the required time on the page, or both, and can give a grade for the share of the video watched.
 
-Time on the page is counted whether the video is playing or paused; on its own it is not a measure of what was watched.';
+By default, time on the page counts only while the page is showing on screen and, for YouTube and Vimeo videos, while the video plays; the site administrator can change this.';
 $string['modulenameplural'] = 'Tracked videos';
 $string['noplayer'] = 'This activity cannot show its video at the moment, so viewing time is not recorded.';
 $string['noplayerlearner'] = 'This recording is unavailable at the moment, so your viewing time is not being counted. Please tell your teacher.';
@@ -96,7 +104,7 @@ $string['noplayerteacher'] = 'The video cannot be shown: {$a} Learners\' viewing
 $string['notracking'] = 'Viewing time is recorded only for logged-in users.';
 $string['nottracked'] = 'Your time on this page is not recorded: only learners logged in as themselves have their viewing time recorded.';
 $string['overridden'] = '{$a} (overridden)';
-$string['pagetimeexplained'] = 'Viewing time (page time) is the time each learner has had this activity page open, added up over all their visits. It does not measure whether the video was playing or watched. Time can go unrecorded while a device sleeps, loses its connection or a browser pauses a background tab.';
+$string['pagetimeexplained'] = 'Viewing time (page time) is the time each learner has had this activity page open, added up over all their visits. Time can go unrecorded while a device sleeps, loses its connection or a browser pauses a background tab.';
 $string['playbackfeatures'] = 'YouTube and Vimeo features';
 $string['playbackfeatures_desc'] = 'Optional features for videos whose player reports playback (YouTube and Vimeo). Each can be switched off.';
 $string['pluginadministration'] = 'Tracked video administration';
@@ -153,7 +161,7 @@ $string['trackedvideo:manage'] = 'Change the video embed code of a tracked video
 $string['trackedvideo:resetprogress'] = 'Reset learners\' viewing time';
 $string['trackedvideo:view'] = 'View a tracked video';
 $string['trackedvideo:viewreports'] = 'View the viewing report';
-$string['trackingnotice'] = 'This activity records how long you have this page open, for activity completion. Time counts whether the video is playing or not.';
+$string['trackingnotice'] = 'This activity records how long you have this page open, for activity completion.';
 $string['trackingnoticeplayback'] = 'This activity records which parts of the video you play, and how long you have this page open, for activity completion and grading.';
 $string['userid'] = 'User ID';
 $string['videosettings'] = 'Video';

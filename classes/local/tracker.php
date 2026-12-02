@@ -26,8 +26,10 @@ use mod_trackedvideo\event\viewing_requirement_met;
  * of: the session's previous heartbeat, the time already credited to the user by any of their pages
  * ("creditedto"), and now minus MAX_CREDIT_SECONDS. So a gap is never credited for more than
  * MAX_CREDIT_SECONDS, and two tabs open together credit wall-clock time once. All times are the
- * server's; the client sends only its token and a sequence number, and a sequence number at or below
- * the last accepted one credits nothing (retries and replays).
+ * server's; the client sends its token and a sequence number, and a sequence number at or below
+ * the last accepted one credits nothing (retries and replays). The client may also say how many of the
+ * seconds since its previous heartbeat counted by the site's rules (FEATURE_COUNTVISIBLE,
+ * FEATURE_COUNTPLAYING); that can only lower what is credited.
  *
  * When the video is a YouTube or Vimeo player, the heartbeat also carries the ranges of the video played
  * since the previous one; playback::apply() credits them within what the time on the page allows.
@@ -188,6 +190,9 @@ class tracker {
      * @param int $duration Video length reported by the player, in seconds; 0 if not known.
      * @param int $position The player's position in seconds, -1 if not known; stored for resuming only while
      *     resuming is enabled (playback::FEATURE_RESUME).
+     * @param int $activeseconds Seconds since the page's previous heartbeat that counted by the site's rules (the
+     *     page was showing, the video was playing: FEATURE_COUNTVISIBLE, FEATURE_COUNTPLAYING), -1 if the page
+     *     does not say. It can only lower what is credited, never raise it.
      * @return array{status: string, credited: int, progress: \stdClass}
      */
     public static function heartbeat(
@@ -198,7 +203,8 @@ class tracker {
         int $seq,
         array $ranges = [],
         int $duration = 0,
-        int $position = -1
+        int $position = -1,
+        int $activeseconds = -1
     ): array {
         global $DB;
         $session = $DB->get_record('trackedvideo_session', ['token' => $token]);
@@ -271,6 +277,11 @@ class tracker {
             // page time is); two tabs playing together each have their own allowance, but the seconds they mark
             // are counted once.
             $elapsed = min(self::MAX_CREDIT_SECONDS, max(0, $now - (int)$session->lastheartbeat));
+            if ($activeseconds >= 0) {
+                // The page counted only part of the time (hidden, or the video paused): credit no more than that.
+                $credited = min($credited, $activeseconds);
+                $elapsed = min($elapsed, $activeseconds);
+            }
 
             $DB->update_record('trackedvideo_session', (object)[
                 'id' => $session->id,
@@ -279,7 +290,8 @@ class tracker {
             ]);
 
             $progress->totalseconds = (int)$progress->totalseconds + $credited;
-            $progress->creditedto = max((int)$progress->creditedto, $now);
+            // Up to where this heartbeat credited: time this page did not count stays open for another page.
+            $progress->creditedto = max((int)$progress->creditedto, $from + $credited);
             if ($credited > 0) {
                 $progress->timemodified = $now;
             }
@@ -343,6 +355,18 @@ class tracker {
             }
         }
         return ['status' => self::STATUS_OK, 'credited' => $credited, 'progress' => self::to_summary($progress, $trackedvideo)];
+    }
+
+    /**
+     * The sentence saying when viewing time counts, by the site's settings, as a string identifier.
+     *
+     * @param bool $tracksplayback Whether the video reports playback (YouTube, Vimeo).
+     * @return string countnote_page, countnote_pagevisible, countnote_playing or countnote_playingvisible.
+     */
+    public static function count_note(bool $tracksplayback): string {
+        $playing = $tracksplayback && playback::enabled(playback::FEATURE_COUNTPLAYING);
+        $visible = playback::enabled(playback::FEATURE_COUNTVISIBLE);
+        return 'countnote_' . ($playing ? 'playing' : 'page') . ($visible ? 'visible' : '');
     }
 
     /**

@@ -17,8 +17,9 @@
  * Reads which parts of the embedded video play, through the YouTube or Vimeo player API.
  *
  * About once a second the player's position is read. When it moved forward by no more than the wall-clock
- * time since the previous reading allows (at up to MAX_RATE), the part in between counts as played; a larger
- * jump is a seek and counts nothing. The played ranges are handed to the heartbeat, which sends them to the
+ * time since the previous reading allows at the player's own speed (at most MAX_RATE), the part in between
+ * counts as played; a larger jump is a seek and counts nothing. When the site counts only while the page is
+ * showing, nothing is recorded while it is hidden. The played ranges are handed to the heartbeat, which sends them to the
  * server; the server decides what is credited.
  *
  * @module     mod_trackedvideo/playback
@@ -28,8 +29,12 @@
 
 /** @type {number} Fastest playback rate counted (the server allows the same). */
 const MAX_RATE = 2;
+/** @type {number} Slowest playback rate assumed, so a misreported rate cannot stop counting altogether. */
+const MIN_RATE = 0.25;
+/** @type {number} Allowance on the player's rate for uneven readings (timers and the player's clock drift). */
+const RATE_MARGIN = 1.25;
 /** @type {number} Seconds of slack in a forward move between two readings. */
-const SLACK = 1.5;
+const SLACK = 0.75;
 /** @type {number} Milliseconds between readings. */
 const POLL_MS = 1000;
 /** @type {number} Milliseconds to wait for a player API to load. */
@@ -89,7 +94,18 @@ const loadVimeo = () => withTimeout(new Promise((resolve, reject) => {
 }), LOAD_TIMEOUT);
 
 /**
- * A reader of the YouTube player: returns a function giving {playing, time, duration}.
+ * The player's rate, kept within MIN_RATE and MAX_RATE; 1 when it cannot be read.
+ *
+ * @param {*} rate
+ * @returns {number}
+ */
+const clampRate = (rate) => {
+    const value = Number(rate);
+    return value > 0 ? Math.min(MAX_RATE, Math.max(MIN_RATE, value)) : 1;
+};
+
+/**
+ * A reader of the YouTube player: returns a function giving {playing, time, duration, rate}.
  *
  * @param {HTMLIFrameElement} iframe
  * @returns {Promise<Function>}
@@ -103,11 +119,12 @@ const youtubeReader = async(iframe) => {
         playing: player.getPlayerState() === YT.PlayerState.PLAYING,
         time: Number(player.getCurrentTime()) || 0,
         duration: Number(player.getDuration()) || 0,
+        rate: clampRate(player.getPlaybackRate ? player.getPlaybackRate() : 1),
     });
 };
 
 /**
- * A reader of the Vimeo player: returns a function giving {playing, time, duration}.
+ * A reader of the Vimeo player: returns a function giving {playing, time, duration, rate}.
  *
  * @param {HTMLIFrameElement} iframe
  * @returns {Promise<Function>}
@@ -117,10 +134,16 @@ const vimeoReader = async(iframe) => {
     const player = new Player(iframe);
     await withTimeout(player.ready(), LOAD_TIMEOUT);
     return async() => {
-        const [paused, ended, time, duration] = await withTimeout(Promise.all([
+        const [paused, ended, time, duration, rate] = await withTimeout(Promise.all([
             player.getPaused(), player.getEnded(), player.getCurrentTime(), player.getDuration(),
+            player.getPlaybackRate().catch(() => 1),
         ]), POLL_MS * 5);
-        return {playing: !paused && !ended, time: Number(time) || 0, duration: Number(duration) || 0};
+        return {
+            playing: !paused && !ended,
+            time: Number(time) || 0,
+            duration: Number(duration) || 0,
+            rate: clampRate(rate),
+        };
     };
 };
 
@@ -219,11 +242,13 @@ class Ranges {
  *
  * @param {HTMLIFrameElement} iframe The player.
  * @param {string} provider 'youtube' or 'vimeo'.
- * @returns {Promise<?{take: Function, restore: Function, discard: Function, duration: Function, position: Function}>}
+ * @param {boolean} visibleonly Record nothing while the page is hidden.
+ * @returns {Promise<?{take: Function, restore: Function, discard: Function, duration: Function, position: Function,
+ *     playing: Function}>}
  *     The recorder, or null when the player API cannot be used (blocked, offline); time on the page is still
  *     counted then.
  */
-export const watch = async(iframe, provider) => {
+export const watch = async(iframe, provider, visibleonly) => {
     let read;
     try {
         read = await readerFor(iframe, provider);
@@ -234,6 +259,7 @@ export const watch = async(iframe, provider) => {
     let last = null;
     let duration = 0;
     let position = -1;
+    let playing = false;
     let reading = false;
 
     const tick = async() => {
@@ -251,21 +277,25 @@ export const watch = async(iframe, provider) => {
             if (state.playing || position >= 0) {
                 position = Math.floor(state.time);
             }
-            if (!state.playing) {
+            playing = state.playing;
+            if (!state.playing || (visibleonly && document.hidden)) {
                 last = null;
                 return;
             }
             if (last) {
                 const wall = (now - last.wall) / 1000;
                 const moved = state.time - last.time;
-                if (moved > 0 && moved <= wall * MAX_RATE + SLACK) {
+                // The faster of the rates at the two readings, so a speed change between them is not a seek.
+                const rate = Math.max(state.rate, last.rate);
+                if (moved > 0 && moved <= wall * rate * RATE_MARGIN + SLACK) {
                     ranges.add(last.time, state.time);
                 }
             }
-            last = {time: state.time, wall: now};
+            last = {time: state.time, wall: now, rate: state.rate};
         } catch (e) {
             // A reading failed: the next one starts a new stretch.
             last = null;
+            playing = false;
         } finally {
             reading = false;
         }
@@ -280,5 +310,6 @@ export const watch = async(iframe, provider) => {
         },
         duration: () => duration,
         position: () => position,
+        playing: () => playing,
     };
 };

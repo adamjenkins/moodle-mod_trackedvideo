@@ -25,6 +25,8 @@
 require_once(__DIR__ . '/../../config.php');
 require_once(__DIR__ . '/lib.php');
 
+use mod_trackedvideo\local\playback;
+
 $id = required_param('id', PARAM_INT);
 [$course, $cm] = get_course_and_cm_from_cmid($id, 'trackedvideo');
 $trackedvideo = $DB->get_record('trackedvideo', ['id' => $cm->instance], '*', MUST_EXIST);
@@ -47,6 +49,10 @@ if ($tracked && \mod_trackedvideo\local\tracker::has_player($trackedvideo)) {
         (int)$cm->id,
         \mod_trackedvideo\local\tracker::HEARTBEAT_SECONDS,
         \mod_trackedvideo\local\embed::parse((string)$trackedvideo->embedcode)['provider'],
+        [
+            'visibleonly' => playback::enabled(playback::FEATURE_COUNTVISIBLE),
+            'playingonly' => playback::enabled(playback::FEATURE_COUNTPLAYING),
+        ],
     ]);
 }
 

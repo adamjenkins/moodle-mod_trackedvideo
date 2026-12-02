@@ -323,6 +323,17 @@ final class playback_test extends \advanced_testcase {
         $this->assertSame(1200 - playback::budget(10) + 60, $result['progress']->excessseconds);
     }
 
+    public function test_playback_is_limited_by_the_seconds_the_page_counted(): void {
+        [$tv, $cm] = $this->make_activity();
+        $userid = (int)$this->student->id;
+        $session = tracker::start_session($tv, $userid);
+        $this->clock->bump(15);
+        // Hidden through the whole heartbeat: only the tolerance is credited, the rest is excess.
+        $result = tracker::heartbeat($tv, $cm, $userid, $session->token, 1, [['start' => 0, 'end' => 30]], 0, -1, 0);
+        $this->assertSame(playback::budget(0), $result['progress']->watchedseconds);
+        $this->assertSame(30 - playback::budget(0), $result['progress']->excessseconds);
+    }
+
     public function test_watched_seconds_are_exported(): void {
         [$tv, $cm] = $this->make_activity();
         $session = tracker::start_session($tv, (int)$this->student->id);

@@ -7,8 +7,9 @@ Moodle's standard activity completion (a share of the video watched, the require
 or both), so course completion, availability conditions and other plugins can use it, and it can
 give a grade for the share of the video watched or in steps for the minutes watched.
 
-**Two measures.** *Page time* counts while the page is open, whether the video plays or not; it
-works for any host. *Watched (%)* is the share of the video played, each second counted once; it
+**Two measures.** *Page time* counts while the page is open; it works for any host. By default it
+counts only while the page is showing on screen and, for YouTube and Vimeo, only while the video
+plays (two site settings). *Watched (%)* is the share of the video played, each second counted once; it
 needs a player that reports playback (YouTube, Vimeo). Page time also bounds what the player may
 report: playback reported beyond the time the page was open is not counted, and the viewing report
 notes it for the teacher to look at.
@@ -61,7 +62,15 @@ is `www.youtube.com`, `www.youtube-nocookie.com` and `player.vimeo.com`. Removin
 videos from showing on existing activities. Also check that the provider allows framing by your
 site and that your site's Content-Security-Policy (if any) allows the host in `frame-src`.
 
+**Count only while the page is showing** (same page, on by default): no viewing time or playback is
+counted while the activity page is in a background tab, the window is minimised or the screen is locked.
+Applies to every host.
+
 **YouTube and Vimeo features** (same page), each on by default and each can be switched off:
+
+- *Count viewing time only while the video plays*: page time does not count while the video is paused,
+  stopped or finished. If the player cannot be read (for example, an extension blocks it), page time
+  counts as for other hosts.
 
 - *Read the video length automatically*: the preview in the activity settings reports the video's length and
   fills an empty recording duration (a typed duration is never replaced).
@@ -74,9 +83,10 @@ site and that your site's Content-Security-Policy (if any) allows the host in `f
 ## How playback is counted (YouTube and Vimeo)
 
 - The page loads the provider's player library (`https://www.youtube.com/iframe_api`, or
-  `https://player.vimeo.com/api/player.js` through RequireJS) and reads the player's position about
-  once a second. A forward move no larger than the time since the last reading allows at up to 2x
-  speed counts as played; a larger jump is a seek and counts nothing. For YouTube the iframe address
+  `https://player.vimeo.com/api/player.js` through RequireJS) and reads the player's position and
+  speed about once a second. A forward move no larger than the time since the last reading allows at
+  the player's speed (at most 2x, with a quarter's margin and 0.75 s of slack) counts as played; a
+  larger jump is a seek and counts nothing. For YouTube the iframe address
   gets `enablejsapi=1` and the site's origin.
 - The played ranges (whole seconds) go to the server with the next heartbeat. The server keeps one
   bit per second of the video, so replays count once. One heartbeat may credit at most twice the
@@ -89,7 +99,9 @@ site and that your site's Content-Security-Policy (if any) allows the host in `f
 ## How time is counted
 
 - The page starts a session and sends a heartbeat every 15 seconds. The server credits the time
-  since the previous heartbeat, using its own clock; the page sends no times or totals.
+  since the previous heartbeat, using its own clock. The page also says how many of those seconds
+  counted by the site's rules (showing on screen, video playing); the server credits no more than that,
+  and never more than its own clock allows.
 - A gap is credited for at most 75 seconds (15 s cadence plus 60 s tolerance, because browsers
   throttle timers in hidden tabs to about one a minute). Time while a device sleeps, the network is
   down or a browser stops a background tab is not recorded beyond that bound.

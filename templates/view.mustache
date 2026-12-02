@@ -28,6 +28,7 @@
     * tracksplayback - whether the video reports playback (YouTube, Vimeo)
     * watchedtext - "Watched: 34% of the video"
     * trackedplayback - tracked, and the video reports playback (the notice says so)
+    * countnote - when viewing time counts, by the site's settings
     * met - whether the activity's requirements have been met
     * resumetext - "The video continues from 12:34, where you left off." or empty
     * hasplayer, src, title, allow, referrerpolicy, ratio, error - see mod_trackedvideo/player
@@ -42,6 +43,7 @@
         "tracksplayback": true,
         "watchedtext": "Watched: 34% of the video",
         "trackedplayback": false,
+        "countnote": "Viewing time counts while the page is showing on screen, whether the video is playing or not.",
         "met": false,
         "resumetext": "The video continues from 12:34, where you left off.",
         "hasplayer": true,
@@ -70,10 +72,10 @@
     <div class="visually-hidden" aria-live="polite" data-region="announce"></div>
     {{/showprogress}}
     {{#tracked}}
-    <p class="text-muted small mt-3 mb-0">{{#str}}trackingnotice, mod_trackedvideo{{/str}}</p>
+    <p class="text-muted small mt-3 mb-0">{{#str}}trackingnotice, mod_trackedvideo{{/str}} {{countnote}}</p>
     {{/tracked}}
     {{#trackedplayback}}
-    <p class="text-muted small mt-3 mb-0">{{#str}}trackingnoticeplayback, mod_trackedvideo{{/str}}</p>
+    <p class="text-muted small mt-3 mb-0">{{#str}}trackingnoticeplayback, mod_trackedvideo{{/str}} {{countnote}}</p>
     {{/trackedplayback}}
     {{#nottracked}}
     <p class="text-muted small mt-3 mb-0">{{#str}}nottracked, mod_trackedvideo{{/str}}</p>

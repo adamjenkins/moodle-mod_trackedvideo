@@ -109,7 +109,11 @@ if ($downloading) {
 echo $OUTPUT->header();
 echo $OUTPUT->heading(format_string($trackedvideo->name, true, ['context' => $context]));
 echo $OUTPUT->heading(get_string('report', 'mod_trackedvideo'), 3);
-echo html_writer::tag('p', get_string('pagetimeexplained', 'mod_trackedvideo'), ['class' => 'text-muted']);
+$countnote = get_string(
+    \mod_trackedvideo\local\tracker::count_note(\mod_trackedvideo\local\playback::tracks_playback($trackedvideo)),
+    'mod_trackedvideo'
+);
+echo html_writer::tag('p', get_string('pagetimeexplained', 'mod_trackedvideo') . ' ' . $countnote, ['class' => 'text-muted']);
 if (\mod_trackedvideo\local\playback::tracks_playback($trackedvideo)) {
     echo html_writer::tag('p', get_string('watchedexplained', 'mod_trackedvideo'), ['class' => 'text-muted']);
     echo html_writer::tag('p', get_string('checkexplained', 'mod_trackedvideo'), ['class' => 'text-muted']);
