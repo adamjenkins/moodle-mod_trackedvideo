@@ -278,11 +278,13 @@ export const watch = async(iframe, provider, visibleonly) => {
                 position = Math.floor(state.time);
             }
             playing = state.playing;
-            if (!state.playing || (visibleonly && document.hidden)) {
+            if (visibleonly && document.hidden) {
                 last = null;
                 return;
             }
-            if (last) {
+            // Readings while paused are kept too, so the second between the last paused reading and the first
+            // playing one counts when the video starts again; a seek made while paused shows as a jump.
+            if (state.playing && last) {
                 const wall = (now - last.wall) / 1000;
                 const moved = state.time - last.time;
                 // The faster of the rates at the two readings, so a speed change between them is not a seek.

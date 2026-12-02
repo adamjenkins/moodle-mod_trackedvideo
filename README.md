@@ -108,6 +108,9 @@ Applies to every host.
 - Two tabs or devices open at once credit wall-clock time once; retried or replayed heartbeats
   credit nothing. A last heartbeat is attempted when the page closes but is not relied on.
 - Leaving the page ends the visit; coming back continues from the stored total.
+- **The two counting rules are measured by the page** (whether it is showing, whether the player says it is
+  playing). They can only lower what the server credits: a browser that ignores them is credited no more than
+  the server's own clock allows, as without the rules.
 - **No video, no time.** When the page cannot show the video (its host was removed from the allowed list, or
   the embed code is invalid), no time is counted: the page sends no heartbeat and the server refuses to credit
   any. Learners see that the recording is unavailable and their time is not being counted; teachers who can

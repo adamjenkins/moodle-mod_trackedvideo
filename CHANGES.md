@@ -5,7 +5,8 @@
 - For YouTube and Vimeo, viewing time counts only while the video plays. Site setting, on by default.
   The page and the viewing report say which rule applies.
 - Playback is measured at the player's own speed instead of a flat 2x allowance, so short seeks
-  forward no longer count as played.
+  forward no longer count as played; the second after a pause is no longer lost.
+- The completion requirement reads "Reach N minutes of viewing time" (was "Spend N minutes on the page").
 
 - Playback tracking for YouTube and Vimeo videos: the page reads the player through its API and
   reports which seconds of the video played; each second counts once, and seeking forward counts

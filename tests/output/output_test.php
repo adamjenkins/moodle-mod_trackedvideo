@@ -88,8 +88,9 @@ final class output_test extends \advanced_testcase {
         $this->assertTrue(\mod_trackedvideo\local\tracker::is_trackable(\context_module::instance($cm->id)));
         $html = $PAGE->get_renderer('core')->render(new view_page($tv, $cm, true));
         $this->assertStringNotContainsString('data-region="announce"', $html);
-        $this->assertStringNotContainsString('Viewing time', $html);
+        $this->assertStringNotContainsString('data-region="progress"', $html);
         $this->assertStringContainsString(get_string('trackingnoticeplayback', 'mod_trackedvideo'), $html);
+        $this->assertStringContainsString(get_string('countnote_playingvisible', 'mod_trackedvideo'), $html);
     }
 
     public function test_no_video_messages(): void {

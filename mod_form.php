@@ -81,6 +81,8 @@ class mod_trackedvideo_mod_form extends moodleform_mod {
             'cols' => 80,
             'class' => 'text-monospace font-monospace',
         ]);
+        // Raw: the code is kept as typed but never output as typed. embed::parse() reads the one iframe's https address on an
+        // allowed host, title, permissions and proportions, and the page rebuilds the iframe from those parts only.
         $mform->setType('embedcode', PARAM_RAW);
         $mform->addHelpButton('embedcode', 'embedcode', 'mod_trackedvideo');
         // Only teachers with mod/trackedvideo:manage change the embed code of an existing activity.
@@ -148,6 +150,7 @@ class mod_trackedvideo_mod_form extends moodleform_mod {
         $count = $this->repeat_elements(
             [$group],
             max(self::GRADE_STEP_ROWS, $stored + 1),
+            // Text, checked in validate_grade_steps() as the durations are: PARAM_INT would turn "1.5" into 1 silently.
             [
                 'gradestepminutes' => ['type' => PARAM_RAW_TRIMMED],
                 'gradesteppercent' => ['type' => PARAM_RAW_TRIMMED],

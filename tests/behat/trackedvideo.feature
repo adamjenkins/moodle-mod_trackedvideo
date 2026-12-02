@@ -150,7 +150,7 @@ Feature: Show an embedded video, record time on the page and report it
     And I should see "Complete" in the "[data-region='status']" "css_element"
     And I am on the "Short clip" "trackedvideo activity" page logged in as "teacher1"
     And I navigate to "Viewing report" in current page administration
-    And I should see "Viewing time (page time) is the time each learner has had this activity page open"
+    And I should see "Viewing time (page time) is each learner's time on this activity page"
     And I should see "Watched (%) is the share of the video each learner has played"
     And I should see "Watched (%)" in the "table.generaltable" "css_element"
     And I should see "Check" in the "table.generaltable" "css_element"
