@@ -36,7 +36,14 @@ if ($ADMIN->fulltree) {
         'mod_trackedvideo/countvisible',
         new lang_string('countvisible', 'mod_trackedvideo'),
         new lang_string('countvisible_desc', 'mod_trackedvideo'),
-        1
+        0
+    ));
+    $settings->add(new admin_setting_configselect(
+        'mod_trackedvideo/playersize',
+        new lang_string('playersize', 'mod_trackedvideo'),
+        new lang_string('playersize_desc', 'mod_trackedvideo'),
+        \mod_trackedvideo\local\embed::SIZE_LARGE,
+        \mod_trackedvideo\local\embed::size_options()
     ));
     $settings->add(new admin_setting_heading(
         'mod_trackedvideo/playbackfeatures',
@@ -47,7 +54,7 @@ if ($ADMIN->fulltree) {
         'mod_trackedvideo/pagefallback',
         new lang_string('pagefallback', 'mod_trackedvideo'),
         new lang_string('pagefallback_desc', 'mod_trackedvideo'),
-        1
+        0
     ));
     $settings->add(new admin_setting_configcheckbox(
         'mod_trackedvideo/autoduration',

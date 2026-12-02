@@ -1,5 +1,21 @@
-.mod-trackedvideo-player,
-.mod-trackedvideo-preview {
+.mod-trackedvideo-preview,
+.mod-trackedvideo-size-large {
+    max-width: 960px;
+}
+
+.mod-trackedvideo-size-small {
+    max-width: 480px;
+}
+
+.mod-trackedvideo-size-medium {
+    max-width: 640px;
+}
+
+.mod-trackedvideo-size-full {
+    max-width: none;
+}
+
+.mod-trackedvideo-watchedbar {
     max-width: 960px;
 }
 

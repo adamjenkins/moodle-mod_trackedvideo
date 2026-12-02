@@ -61,8 +61,15 @@ class provider implements
             'playedseconds' => 'privacy:metadata:progress:playedseconds',
             'excessseconds' => 'privacy:metadata:progress:excessseconds',
             'fallbackseconds' => 'privacy:metadata:progress:fallbackseconds',
+            'unverifiedseconds' => 'privacy:metadata:progress:unverifiedseconds',
             'timewatched' => 'privacy:metadata:progress:timewatched',
+            'watchthreshold' => 'privacy:metadata:progress:watchthreshold',
             'lastposition' => 'privacy:metadata:progress:lastposition',
+            'visits' => 'privacy:metadata:progress:visits',
+            'views' => 'privacy:metadata:progress:views',
+            'timefirstview' => 'privacy:metadata:progress:timefirstview',
+            'timelastview' => 'privacy:metadata:progress:timelastview',
+            'timelastaccess' => 'privacy:metadata:progress:timelastaccess',
             'timecreated' => 'privacy:metadata:progress:timecreated',
             'timemodified' => 'privacy:metadata:progress:timemodified',
         ], 'privacy:metadata:progress');
@@ -71,6 +78,7 @@ class provider implements
             'token' => 'privacy:metadata:session:token',
             'lastseq' => 'privacy:metadata:session:lastseq',
             'lastheartbeat' => 'privacy:metadata:session:lastheartbeat',
+            'lastplayed' => 'privacy:metadata:session:lastplayed',
             'timecreated' => 'privacy:metadata:session:timecreated',
         ], 'privacy:metadata:session');
         $collection->add_external_location_link('videoprovider', [
@@ -159,8 +167,15 @@ class provider implements
                     'playedseconds' => (int)$progress->playedseconds,
                     'excessseconds' => (int)$progress->excessseconds,
                     'fallbackseconds' => (int)$progress->fallbackseconds,
+                    'unverifiedseconds' => (int)$progress->unverifiedseconds,
                     'timewatched' => $progress->timewatched ? transform::datetime($progress->timewatched) : null,
+                    'watchthreshold' => (int)$progress->watchthreshold,
                     'lastposition' => (int)$progress->lastposition,
+                    'visits' => (int)$progress->visits,
+                    'views' => (int)$progress->views,
+                    'timefirstview' => $progress->timefirstview ? transform::datetime($progress->timefirstview) : null,
+                    'timelastview' => $progress->timelastview ? transform::datetime($progress->timelastview) : null,
+                    'timelastaccess' => $progress->timelastaccess ? transform::datetime($progress->timelastaccess) : null,
                     'timecreated' => transform::datetime($progress->timecreated),
                     'timemodified' => transform::datetime($progress->timemodified),
                 ];
@@ -171,6 +186,7 @@ class provider implements
                 $data->sessions[] = (object)[
                     'lastseq' => (int)$session->lastseq,
                     'lastheartbeat' => transform::datetime($session->lastheartbeat),
+                    'lastplayed' => $session->lastplayed ? transform::datetime($session->lastplayed) : null,
                     'timecreated' => transform::datetime($session->timecreated),
                 ];
             }

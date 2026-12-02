@@ -27,6 +27,7 @@
     * allow - permissions policy features
     * referrerpolicy - optional referrer policy
     * ratio - height as a percentage of width
+    * size - player size: small, medium, large or full
     * error - message when hasplayer is false
 
     Example context (json):
@@ -38,10 +39,11 @@
         "allow": "autoplay; encrypted-media; fullscreen; picture-in-picture",
         "referrerpolicy": "strict-origin-when-cross-origin",
         "ratio": "56.2500",
+        "size": "large",
         "error": ""
     }
 }}
-<div class="mod-trackedvideo-player">
+<div class="mod-trackedvideo-player mod-trackedvideo-size-{{#size}}{{size}}{{/size}}{{^size}}large{{/size}}">
 {{#hasplayer}}
     <div class="ratio" style="--bs-aspect-ratio: {{ratio}}%;">
         <iframe data-region="player" data-provider="{{provider}}" src="{{src}}" title="{{title}}" allow="{{allow}}" allowfullscreen{{#referrerpolicy}} referrerpolicy="{{referrerpolicy}}"{{/referrerpolicy}}></iframe>

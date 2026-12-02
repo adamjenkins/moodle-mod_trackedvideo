@@ -79,6 +79,74 @@ final class embed_test extends \advanced_testcase {
     }
 
     /**
+     * Links to video pages, and the player address each becomes.
+     *
+     * @return array
+     */
+    public static function link_provider(): array {
+        $vimeo = 'https://player.vimeo.com/video/123456789';
+        $nocookie = 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ';
+        return [
+            'vimeo' => ['https://vimeo.com/123456789', $vimeo],
+            'vimeo without scheme' => ['vimeo.com/123456789', $vimeo],
+            'vimeo www and slash' => ['https://www.vimeo.com/123456789/', $vimeo],
+            'vimeo unlisted' => ['https://vimeo.com/123456789/AbCdEf1234', $vimeo . '?h=abcdef1234'],
+            'vimeo unlisted as h' => ['https://vimeo.com/123456789?h=abcdef1234&share=copy', $vimeo . '?h=abcdef1234'],
+            'vimeo channel' => ['https://vimeo.com/channels/staffpicks/123456789', $vimeo],
+            'vimeo showcase' => ['https://vimeo.com/showcase/9876/video/123456789', $vimeo],
+            'vimeo group' => ['https://vimeo.com/groups/name/videos/123456789', $vimeo],
+            'vimeo manage' => ['https://vimeo.com/manage/videos/123456789/abcdef1234', $vimeo . '?h=abcdef1234'],
+            'youtube watch' => ['https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s', $nocookie],
+            'youtube short link' => ['https://youtu.be/dQw4w9WgXcQ?si=x', $nocookie],
+            'youtube mobile' => ['https://m.youtube.com/watch?v=dQw4w9WgXcQ', $nocookie],
+            'youtube shorts' => ['https://www.youtube.com/shorts/dQw4w9WgXcQ', $nocookie],
+        ];
+    }
+
+    /**
+     * A link to a Vimeo or YouTube video page becomes the player's address, and the page reads playback from it.
+     *
+     * @param string $link Pasted link.
+     * @param string $src Expected player address.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('link_provider')]
+    public function test_video_page_link_becomes_the_player(string $link, string $src): void {
+        $hosts = ['player.vimeo.com', 'www.youtube-nocookie.com', 'www.youtube.com'];
+        $result = embed::parse($link, $hosts);
+        $this->assertNull($result['error']);
+        $this->assertSame($src, $result['src']);
+        $this->assertNotSame('', $result['provider']);
+    }
+
+    public function test_links_that_are_not_video_pages(): void {
+        $hosts = ['player.vimeo.com', 'www.youtube.com'];
+        // Only www.youtube.com is allowed: the link uses it.
+        $this->assertSame('https://www.youtube.com/embed/dQw4w9WgXcQ', embed::player_link('youtu.be/dQw4w9WgXcQ', $hosts));
+        // Pages that are not one video.
+        $this->assertNull(embed::player_link('https://vimeo.com/channels/staffpicks', $hosts));
+        $this->assertNull(embed::player_link('https://www.youtube.com/@channel', $hosts));
+        $this->assertNull(embed::player_link('https://vimeo.com.evil.example/123456789', $hosts));
+        // A vimeo.com page that is not a video is refused as a host that is not allowed, not shown.
+        $this->assertSame('embederror_host', embed::parse('https://vimeo.com/about', $hosts)['error']);
+        // A player address is kept as it is, privacy code included.
+        $player = 'https://player.vimeo.com/video/123456789?h=abcdef1234';
+        $this->assertSame($player, embed::parse($player, $hosts)['src']);
+    }
+
+    public function test_player_size(): void {
+        $this->resetAfterTest();
+        $this->assertSame(embed::SIZE_LARGE, embed::clean_size(null));
+        $this->assertSame(embed::SIZE_LARGE, embed::clean_size('enormous'));
+        $this->assertSame(embed::SIZE_SMALL, embed::clean_size('small'));
+        $this->assertSame(embed::SIZE_LARGE, embed::default_size());
+        set_config('playersize', embed::SIZE_FULL, 'mod_trackedvideo');
+        $this->assertSame(embed::SIZE_FULL, embed::default_size());
+        $this->assertCount(4, embed::size_options());
+        $context = embed::export_for_template('https://vimeo.com/123456789', 'Week 4', 0, embed::SIZE_MEDIUM);
+        $this->assertSame(embed::SIZE_MEDIUM, $context['size']);
+    }
+
+    /**
      * Codes that must be refused, with the reason.
      *
      * @return array

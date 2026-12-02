@@ -21,6 +21,7 @@
         <FIELD NAME="grademethod" TYPE="int" LENGTH="2" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="0: the grade is the share watched; 1: the grade comes from the grade steps"/>
         <FIELD NAME="gradesteps" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Grade steps as JSON: [seconds watched, percent of the grade] pairs"/>
         <FIELD NAME="playerseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Exact video length reported by the player, 0 if not known yet"/>
+        <FIELD NAME="playersize" TYPE="char" LENGTH="10" NOTNULL="true" DEFAULT="large" SEQUENCE="false" COMMENT="Player width: small, medium, large or full"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
@@ -44,8 +45,15 @@
         <FIELD NAME="playedseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Playback accepted, repeats included"/>
         <FIELD NAME="excessseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Playback reported beyond what the time on the page allows; not credited"/>
         <FIELD NAME="fallbackseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Seconds of page time credited because the player could not report playback (YouTube, Vimeo)"/>
+        <FIELD NAME="unverifiedseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Seconds of page time while the player could not report playback, recorded but not credited (the fallback was off)"/>
         <FIELD NAME="timewatched" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="When the watched percentage first met the completion rule"/>
+        <FIELD NAME="watchthreshold" TYPE="int" LENGTH="3" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The watched percentage the completion rule required when it was met (timewatched)"/>
         <FIELD NAME="lastposition" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Last position in the video, in seconds, for resuming (only stored while resuming is enabled)"/>
+        <FIELD NAME="visits" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Visits to the activity page (tracking sessions started)"/>
+        <FIELD NAME="views" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Viewing sessions: visits (or returns after an idle spell) in which the player reported playback"/>
+        <FIELD NAME="timefirstview" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="First playback reported"/>
+        <FIELD NAME="timelastview" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Latest playback reported"/>
+        <FIELD NAME="timelastaccess" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Latest visit to the activity page"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Last credited update"/>
       </FIELDS>
@@ -66,6 +74,7 @@
         <FIELD NAME="token" TYPE="char" LENGTH="32" NOTNULL="true" SEQUENCE="false"/>
         <FIELD NAME="lastseq" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Highest heartbeat sequence number accepted"/>
         <FIELD NAME="lastheartbeat" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="lastplayed" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When this page last reported playback, 0 if never: a viewing session starts on the first, or after an idle spell"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
       <KEYS>

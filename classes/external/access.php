@@ -58,16 +58,22 @@ class access {
      * Progress fields of a return value.
      *
      * @param \stdClass $progress From tracker::get_progress().
+     * @param \cm_info $cm Course module: complete is Moodle's completion state when completion is tracked.
+     * @param int $userid The user.
      * @return array
      */
-    public static function progress_for_return(\stdClass $progress): array {
+    public static function progress_for_return(\stdClass $progress, \cm_info $cm, int $userid): array {
         return [
             'totalseconds' => $progress->totalseconds,
             'requiredseconds' => $progress->requiredseconds,
             'met' => $progress->met,
             'tracksplayback' => $progress->tracksplayback,
             'watchedpercent' => $progress->watchedpercent,
-            'complete' => $progress->complete,
+            'watchedseconds' => $progress->evidenceseconds,
+            'lengthseconds' => $progress->lengthseconds,
+            'watchrequired' => $progress->watchrequired,
+            'watchremaining' => $progress->watchremaining,
+            'complete' => tracker::completion_state($cm, $userid, $progress->complete),
         ];
     }
 
@@ -83,6 +89,10 @@ class access {
             'met' => new external_value(PARAM_BOOL, 'Whether the required time on the page has been met'),
             'tracksplayback' => new external_value(PARAM_BOOL, 'Whether the video reports playback (YouTube, Vimeo)'),
             'watchedpercent' => new external_value(PARAM_INT, 'Percentage of the video watched'),
+            'watchedseconds' => new external_value(PARAM_INT, 'Seconds of the video watched, each counted once'),
+            'lengthseconds' => new external_value(PARAM_INT, 'Video length in seconds, 0 if not known'),
+            'watchrequired' => new external_value(PARAM_INT, 'Percentage the completion rule requires, 0 when the rule is off'),
+            'watchremaining' => new external_value(PARAM_INT, 'Seconds still to watch to meet the rule, 0 when met or off'),
             'complete' => new external_value(PARAM_BOOL, 'Whether the activity\'s requirements are met'),
         ];
     }

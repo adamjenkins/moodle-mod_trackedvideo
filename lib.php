@@ -69,6 +69,9 @@ function trackedvideo_settings_from_form(stdClass $data): stdClass {
         'durationseconds' => $duration * MINSECS,
         'requiredseconds' => $required * MINSECS,
         'showprogress' => empty($data->showprogress) ? 0 : 1,
+        'playersize' => isset($data->playersize)
+            ? \mod_trackedvideo\local\embed::clean_size((string)$data->playersize)
+            : \mod_trackedvideo\local\embed::default_size(),
         'completionrequiredtime' => empty($data->completionrequiredtime) ? 0 : 1,
         'completionwatchpercent' => min(100, max(0, (int)($data->completionwatchpercent ?? 0))),
         // Points only (the form refuses scales): a percentage of the video maps onto points, not onto a scale.

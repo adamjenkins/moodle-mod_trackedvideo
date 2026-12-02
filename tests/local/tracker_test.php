@@ -167,14 +167,19 @@ final class tracker_test extends \advanced_testcase {
     }
 
     public function test_the_counting_note_follows_the_settings(): void {
+        // By default: background tabs count, and the page time is no fallback.
+        $this->assertSame(get_string('countnote_playing', 'mod_trackedvideo'), tracker::count_note(true));
+        $this->assertSame(get_string('countnote_page', 'mod_trackedvideo'), tracker::count_note(false));
+        // Not yet saved by the administrator: the same defaults.
+        unset_config('countvisible', 'mod_trackedvideo');
+        unset_config('pagefallback', 'mod_trackedvideo');
+        $this->assertSame(get_string('countnote_playing', 'mod_trackedvideo'), tracker::count_note(true));
+        set_config('countvisible', 1, 'mod_trackedvideo');
+        $this->assertSame(get_string('countnote_playingvisible', 'mod_trackedvideo'), tracker::count_note(true));
+        $this->assertSame(get_string('countnote_pagevisible', 'mod_trackedvideo'), tracker::count_note(false));
+        set_config('pagefallback', 1, 'mod_trackedvideo');
         $fallback = ' ' . get_string('countnote_fallback', 'mod_trackedvideo');
         $this->assertSame(get_string('countnote_playingvisible', 'mod_trackedvideo') . $fallback, tracker::count_note(true));
-        $this->assertSame(get_string('countnote_pagevisible', 'mod_trackedvideo'), tracker::count_note(false));
-        set_config('countvisible', 0, 'mod_trackedvideo');
-        $this->assertSame(get_string('countnote_playing', 'mod_trackedvideo') . $fallback, tracker::count_note(true));
-        $this->assertSame(get_string('countnote_page', 'mod_trackedvideo'), tracker::count_note(false));
-        set_config('pagefallback', 0, 'mod_trackedvideo');
-        $this->assertSame(get_string('countnote_playing', 'mod_trackedvideo'), tracker::count_note(true));
     }
 
     public function test_duplicate_and_replayed_heartbeats_credit_nothing(): void {
@@ -233,7 +238,13 @@ final class tracker_test extends \advanced_testcase {
         $this->clock->bump(15);
         $this->assertSame(tracker::STATUS_RESTART, tracker::heartbeat($tv, $cm, (int)$other->id, $session->token, 1)['status']);
         $this->assertSame(tracker::STATUS_RESTART, tracker::heartbeat($tv, $cm, (int)$other->id, 'nosuchtoken', 1)['status']);
-        $this->assertFalse($DB->record_exists('trackedvideo_progress', ['trackedvideoid' => $tv->id]));
+        // The visit made the owner's progress record; the other user has none, and nothing was credited.
+        $this->assertFalse($DB->record_exists('trackedvideo_progress', ['trackedvideoid' => $tv->id, 'userid' => $other->id]));
+        $this->assertSame(0, (int)$DB->get_field(
+            'trackedvideo_progress',
+            'totalseconds',
+            ['trackedvideoid' => $tv->id, 'userid' => $this->student->id]
+        ));
         // The owner's session was not consumed by the other user's attempt.
         $this->assertSame(tracker::STATUS_OK, tracker::heartbeat($tv, $cm, (int)$this->student->id, $session->token, 1)['status']);
     }

@@ -60,6 +60,12 @@ class report_table extends \core_table\sql_table {
 
     /** @var bool Whether the video reports playback. */
     protected bool $tracksplayback;
+
+    /** @var string[] Columns added to a download only. */
+    protected array $downloadcolumns = [];
+
+    /** @var string[] Headers of the download-only columns. */
+    protected array $downloadheaders = [];
     /**
      * Constructor.
      *
@@ -100,7 +106,25 @@ class report_table extends \core_table\sql_table {
                 $columns[] = 'watchedparts';
                 $headers[] = get_string('watchedparts', 'mod_trackedvideo');
             }
+            array_push($columns, 'views', 'playedseconds', 'fullviews');
+            array_push(
+                $headers,
+                get_string('views', 'mod_trackedvideo'),
+                get_string('playedminutes', 'mod_trackedvideo'),
+                get_string('fullviews', 'mod_trackedvideo')
+            );
+            $this->downloadcolumns = ['repeatviews', 'repeatedseconds', 'timefirstview', 'timelastview'];
+            $this->downloadheaders = [
+                get_string('repeatviews', 'mod_trackedvideo'),
+                get_string('repeatedminutes', 'mod_trackedvideo'),
+                get_string('firstview', 'mod_trackedvideo'),
+                get_string('lastview', 'mod_trackedvideo'),
+            ];
         }
+        $columns[] = 'visits';
+        $headers[] = get_string('visits', 'mod_trackedvideo');
+        $this->downloadcolumns[] = 'timelastaccess';
+        $this->downloadheaders[] = get_string('lastaccess', 'mod_trackedvideo');
         array_push($columns, 'totalseconds', 'required', 'status', 'lastupdate');
         array_push(
             $headers,
@@ -129,6 +153,7 @@ class report_table extends \core_table\sql_table {
         $this->no_sorting('actions');
         $this->no_sorting('check');
         $this->no_sorting('watchedparts');
+        $this->no_sorting('fullviews');
         $this->collapsible(false);
         $this->set_attribute('class', 'generaltable mod-trackedvideo-report');
 
@@ -142,6 +167,9 @@ class report_table extends \core_table\sql_table {
         $fields = "u.id, u.id AS userid, {$namefields}, COALESCE(p.totalseconds, 0) AS totalseconds,
                    COALESCE(p.watchedseconds, 0) AS watchedseconds, COALESCE(p.excessseconds, 0) AS excessseconds,
                    COALESCE(p.fallbackseconds, 0) AS fallbackseconds,
+                   COALESCE(p.unverifiedseconds, 0) AS unverifiedseconds, COALESCE(p.visits, 0) AS visits,
+                   COALESCE(p.views, 0) AS views, COALESCE(p.playedseconds, 0) AS playedseconds,
+                   p.timefirstview, p.timelastview, p.timelastaccess, p.timewatched, p.watchthreshold,
                    p.watchedmap,
                    p.timereached, p.timemodified AS lastupdate, cmc.completionstate, cmc.overrideby";
         $from = "{user} u
@@ -175,10 +203,17 @@ class report_table extends \core_table\sql_table {
      */
     public function is_downloading($download = null, $filename = '', $sheettitle = '') {
         $result = parent::is_downloading($download, $filename, $sheettitle);
-        if ($result && in_array('actions', $this->allcolumns, true)) {
+        if ($result && $download !== null) {
+            // A download has no Actions column, and has the columns kept off the page for width.
             $keep = array_keys(array_diff($this->allcolumns, ['actions']));
-            $this->define_columns(array_values(array_intersect_key($this->allcolumns, array_flip($keep))));
-            $this->define_headers(array_values(array_intersect_key($this->allheaders, array_flip($keep))));
+            $this->define_columns(array_merge(
+                array_values(array_intersect_key($this->allcolumns, array_flip($keep))),
+                $this->downloadcolumns
+            ));
+            $this->define_headers(array_merge(
+                array_values(array_intersect_key($this->allheaders, array_flip($keep))),
+                $this->downloadheaders
+            ));
         }
         return $result;
     }
@@ -281,6 +316,111 @@ class report_table extends \core_table\sql_table {
     }
 
     /**
+     * Visits to the activity page.
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_visits($row) {
+        return (string)(int)$row->visits;
+    }
+
+    /**
+     * Viewing sessions: visits in which the player reported playback.
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_views($row) {
+        return (string)(int)$row->views;
+    }
+
+    /**
+     * Viewing sessions after the first.
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_repeatviews($row) {
+        return (string)max(0, (int)$row->views - 1);
+    }
+
+    /**
+     * Minutes of the video played, repeats included (time in the video, so 10 minutes at double speed is 10).
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_playedseconds($row) {
+        return self::minutes((int)$row->playedseconds);
+    }
+
+    /**
+     * Minutes played again: played, repeats included, less the distinct seconds played.
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_repeatedseconds($row) {
+        return self::minutes(max(0, (int)$row->playedseconds - (int)$row->watchedseconds));
+    }
+
+    /**
+     * Equivalent full views: minutes played, repeats included, over the video's length (not a count of complete
+     * viewings).
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_fullviews($row) {
+        $length = \mod_trackedvideo\local\playback::length($this->trackedvideo);
+        return $length > 0 ? format_float((int)$row->playedseconds / $length, 2) : '';
+    }
+
+    /**
+     * A date column: empty in a download and "-" on the page when there is none.
+     *
+     * @param int|null $time Timestamp.
+     * @return string
+     */
+    protected function date_cell(?int $time): string {
+        if (empty($time)) {
+            return $this->is_downloading() ? '' : '-';
+        }
+        return userdate($time, get_string('strftimedatetimeshort', 'langconfig'));
+    }
+
+    /**
+     * First playback reported.
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_timefirstview($row) {
+        return $this->date_cell($row->timefirstview === null ? null : (int)$row->timefirstview);
+    }
+
+    /**
+     * Latest playback reported.
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_timelastview($row) {
+        return $this->date_cell($row->timelastview === null ? null : (int)$row->timelastview);
+    }
+
+    /**
+     * Latest visit to the page.
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_timelastaccess($row) {
+        return $this->date_cell($row->timelastaccess === null ? null : (int)$row->timelastaccess);
+    }
+
+    /**
      * Watched parts: a bar across the video's length with the watched stretches filled, and the same as text for
      * screen readers and downloads ("0:00-5:30, 10:00-12:15"). Gaps are parts not watched (skipped or not reached).
      *
@@ -326,6 +466,10 @@ class report_table extends \core_table\sql_table {
         if ($fallback >= \mod_trackedvideo\local\playback::FLAG_FALLBACK_SECONDS) {
             $notes[] = get_string('checkfallback', 'mod_trackedvideo', self::minutes($fallback));
         }
+        $unverified = (int)($row->unverifiedseconds ?? 0);
+        if ($unverified >= \mod_trackedvideo\local\playback::FLAG_FALLBACK_SECONDS) {
+            $notes[] = get_string('checkunverified', 'mod_trackedvideo', self::minutes($unverified));
+        }
         if ($this->is_downloading()) {
             return implode(' ', $notes);
         }
@@ -357,6 +501,12 @@ class report_table extends \core_table\sql_table {
         $text = get_string($complete ? 'complete' : 'incomplete', 'mod_trackedvideo');
         if ($this->completionenabled && !empty($row->overrideby)) {
             $text = get_string('overridden', 'mod_trackedvideo', $text);
+        }
+        // A learner who met the watched-percentage rule at a threshold other than today's keeps it: say which.
+        $threshold = (int)($row->watchthreshold ?? 0);
+        $current = (int)($this->trackedvideo->completionwatchpercent ?? 0);
+        if ($complete && $current > 0 && !empty($row->timewatched) && $threshold > 0 && $threshold !== $current) {
+            $text = get_string('metatthreshold', 'mod_trackedvideo', (object)['status' => $text, 'percent' => $threshold]);
         }
         return $text;
     }

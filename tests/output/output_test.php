@@ -90,7 +90,7 @@ final class output_test extends \advanced_testcase {
         $this->assertStringNotContainsString('data-region="announce"', $html);
         $this->assertStringNotContainsString('data-region="progress"', $html);
         $this->assertStringContainsString(get_string('trackingnoticeplayback', 'mod_trackedvideo'), $html);
-        $this->assertStringContainsString(get_string('countnote_playingvisible', 'mod_trackedvideo'), $html);
+        $this->assertStringContainsString(get_string('countnote_playing', 'mod_trackedvideo'), $html);
     }
 
     public function test_no_video_messages(): void {

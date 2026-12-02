@@ -38,7 +38,7 @@ class mod_trackedvideo_mod_form extends moodleform_mod {
     private const MAX_MINUTES = 10080;
 
     /** @var int Percentage offered when the watched-percentage rule is first switched on. */
-    private const DEFAULT_WATCH_PERCENT = 90;
+    private const DEFAULT_WATCH_PERCENT = 65;
 
     /** @var int Grade step rows shown at first. */
     private const GRADE_STEP_ROWS = 3;
@@ -95,6 +95,10 @@ class mod_trackedvideo_mod_form extends moodleform_mod {
             $mform->hardFreeze('embedcode');
         }
         $mform->addElement('static', 'embedpreview', get_string('preview', 'mod_trackedvideo'), '');
+
+        $mform->addElement('select', 'playersize', get_string('playersize', 'mod_trackedvideo'), embed::size_options());
+        $mform->setDefault('playersize', embed::default_size());
+        $mform->addHelpButton('playersize', 'playersize', 'mod_trackedvideo');
 
         $mform->addElement('text', 'durationminutes', get_string('durationminutes', 'mod_trackedvideo'), ['size' => 6]);
         // Text, checked in validation(): PARAM_INT would turn "1.5" into 1 and "abc" into nothing, silently.
@@ -222,7 +226,8 @@ class mod_trackedvideo_mod_form extends moodleform_mod {
         $defaultvalues['completionwatchpercentenabled' . $suffix] = $percent > 0 ? 1 : 0;
         $defaultvalues['completionwatchpercent' . $suffix] = $percent > 0 ? $percent : self::DEFAULT_WATCH_PERCENT;
 
-        // A new activity completes on the time rule, unless the course or site has completion defaults.
+        // A new activity completes on the share of the video watched (65%), unless the course or site has completion
+        // defaults. Page time never completes it on its own.
         if (empty($this->_instance) && !empty($this->_course->enablecompletion)) {
             $moduleid = $DB->get_field('modules', 'id', ['name' => 'trackedvideo']);
             $hasdefaults = $DB->record_exists_select(
@@ -232,7 +237,8 @@ class mod_trackedvideo_mod_form extends moodleform_mod {
             );
             if (!$hasdefaults) {
                 $defaultvalues['completion' . $suffix] = COMPLETION_TRACKING_AUTOMATIC;
-                $defaultvalues['completionrequiredtime' . $suffix] = 1;
+                $defaultvalues['completionwatchpercentenabled' . $suffix] = 1;
+                $defaultvalues['completionwatchpercent' . $suffix] = self::DEFAULT_WATCH_PERCENT;
             }
         }
     }

@@ -65,6 +65,14 @@ $capabilities = [
             'manager' => CAP_ALLOW,
         ],
     ],
+    'mod/trackedvideo:managecompletion' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes' => [
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
     'mod/trackedvideo:resetprogress' => [
         'riskbitmask' => RISK_DATALOSS,
         'captype' => 'write',

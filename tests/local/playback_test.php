@@ -219,9 +219,12 @@ final class playback_test extends \advanced_testcase {
         $this->assertSame('', $table->col_check($silent));
         $fallback = (object)['excessseconds' => 0, 'watchedseconds' => 0, 'fallbackseconds' => 270, 'totalseconds' => 270];
         $this->assertSame(get_string('checkfallback', 'mod_trackedvideo', '4.5'), $table->col_check($fallback));
+        $unverified = (object)['excessseconds' => 0, 'watchedseconds' => 0, 'unverifiedseconds' => 90, 'totalseconds' => 0];
+        $this->assertSame(get_string('checkunverified', 'mod_trackedvideo', '1.5'), $table->col_check($unverified));
     }
 
     public function test_page_time_stands_in_when_the_player_cannot_report(): void {
+        set_config('pagefallback', 1, 'mod_trackedvideo');
         [$tv, $cm] = $this->make_activity([
             'durationminutes' => 10,
             'requiredminutes' => 2,
@@ -259,15 +262,28 @@ final class playback_test extends \advanced_testcase {
     }
 
     public function test_without_the_fallback_time_the_player_could_not_report_counts_for_nothing(): void {
-        set_config('pagefallback', 0, 'mod_trackedvideo');
-        [$tv, $cm] = $this->make_activity(['durationminutes' => 10, 'requiredminutes' => 2]);
+        // Off by default: page time alone never completes a YouTube or Vimeo activity.
+        [$tv, $cm] = $this->make_activity([
+            'durationminutes' => 1,
+            'requiredminutes' => 1,
+            'completion' => COMPLETION_TRACKING_AUTOMATIC,
+            'completionwatchpercent' => 10,
+        ]);
         $userid = (int)$this->student->id;
         $session = tracker::start_session($tv, $userid);
-        $this->clock->bump(15);
-        $result = tracker::heartbeat($tv, $cm, $userid, $session->token, 1, [], 0, -1, 15, 15);
-        $this->assertSame(0, $result['credited']);
+        $result = [];
+        for ($seq = 1; $seq <= 4; $seq++) {
+            $this->clock->bump(15);
+            $result = tracker::heartbeat($tv, $cm, $userid, $session->token, $seq, [], 0, -1, 15, 15);
+            $this->assertSame(0, $result['credited']);
+        }
+        $this->assertSame(0, $result['progress']->totalseconds);
         $this->assertSame(0, $result['progress']->fallbackseconds);
         $this->assertSame(0, $result['progress']->watchedpercent);
+        $this->assertFalse($result['progress']->complete);
+        // Recorded for the report's Check column, not credited.
+        $this->assertSame(60, $result['progress']->unverifiedseconds);
+        $this->assertSame(COMPLETION_INCOMPLETE, $this->completion_state($cm));
     }
 
     public function test_watch_rule_completes_and_the_grade_follows_the_share_watched(): void {
@@ -467,6 +483,148 @@ final class playback_test extends \advanced_testcase {
             set_config($feature, 1, 'mod_trackedvideo');
             $this->assertTrue(playback::enabled($feature));
         }
+        // These two are off until switched on.
+        foreach ([playback::FEATURE_COUNTVISIBLE, playback::FEATURE_PAGEFALLBACK] as $feature) {
+            unset_config($feature, 'mod_trackedvideo');
+            $this->assertFalse(playback::enabled($feature));
+            set_config($feature, 1, 'mod_trackedvideo');
+            $this->assertTrue(playback::enabled($feature));
+        }
+    }
+
+    public function test_visits_and_viewing_sessions_are_counted(): void {
+        [$tv, $cm] = $this->make_activity(['durationminutes' => 60, 'requiredminutes' => 60]);
+        $start = tracker::now();
+        // A visit without playback is a visit, not a view.
+        $first = tracker::start_session($tv, (int)$this->student->id);
+        $this->beat($tv, $cm, $first, 1, 15, []);
+        $progress = $this->progress($tv);
+        $this->assertSame(1, (int)$progress->visits);
+        $this->assertSame(0, (int)$progress->views);
+        $this->assertNull($progress->timefirstview);
+        $this->assertSame($start, (int)$progress->timelastaccess);
+
+        // Playing, pausing and playing again in the same visit: one viewing session.
+        $this->beat($tv, $cm, $first, 2, 15, [[0, 15]]);
+        $this->beat($tv, $cm, $first, 3, 15, []);
+        $this->beat($tv, $cm, $first, 4, 15, [[15, 30]]);
+        $progress = $this->progress($tv);
+        $this->assertSame(1, (int)$progress->views);
+        $this->assertSame($start + 30, (int)$progress->timefirstview);
+        $this->assertSame($start + 60, (int)$progress->timelastview);
+
+        // Playing again after more than half an hour without playback, on the same page: a new viewing session.
+        $this->clock->bump(tracker::IDLE_SECONDS);
+        $this->beat($tv, $cm, $first, 5, 15, [[30, 45]]);
+        $this->assertSame(2, (int)$this->progress($tv)->views);
+
+        // A new visit that plays the same part again: a third viewing session, repeats counted as played.
+        $second = tracker::start_session($tv, (int)$this->student->id);
+        $this->beat($tv, $cm, $second, 1, 15, [[0, 15]]);
+        $progress = $this->progress($tv);
+        $this->assertSame(2, (int)$progress->visits);
+        $this->assertSame(3, (int)$progress->views);
+        $this->assertSame(60, (int)$progress->playedseconds);
+        $this->assertSame(45, (int)$progress->watchedseconds);
+
+        global $PAGE;
+        $PAGE->set_url('/mod/trackedvideo/report.php', ['id' => $cm->id]);
+        $table = new report_table($tv, $cm, 0, report_table::FILTER_ALL, new \moodle_url('/mod/trackedvideo/report.php'));
+        foreach (['visits', 'views', 'playedseconds', 'fullviews'] as $column) {
+            $this->assertContains($column, $table->get_column_names());
+        }
+        $row = (object)['visits' => 2, 'views' => 3, 'playedseconds' => 5400, 'watchedseconds' => 3600];
+        $this->assertSame('3', $table->col_views($row));
+        $this->assertSame('2', $table->col_repeatviews($row));
+        $this->assertSame(format_float(1.5, 2), $table->col_fullviews($row));
+        $this->assertSame(format_float(30, 1), $table->col_repeatedseconds($row));
+    }
+
+    public function test_what_the_rule_still_needs(): void {
+        // 65% of an hour is 39 minutes: 38:59 is not enough, 39:00 is.
+        $this->assertSame(1, tracker::watch_remaining(2339, 3600, 65));
+        $this->assertSame(0, tracker::watch_remaining(2340, 3600, 65));
+        $this->assertSame(64, playback::percent(2339, 3600));
+        $this->assertSame(65, playback::percent(2340, 3600));
+        $this->assertSame(0, tracker::watch_remaining(0, 3600, 0));
+        $this->assertSame(0, tracker::watch_remaining(0, 0, 65));
+    }
+
+    public function test_a_changed_threshold_keeps_earlier_completions_and_completes_others(): void {
+        [$tv, $cm] = $this->make_activity([
+            'durationminutes' => 1,
+            'requiredminutes' => 1,
+            'completion' => COMPLETION_TRACKING_AUTOMATIC,
+            'completionwatchpercent' => 50,
+        ]);
+        $other = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        // The student plays half (complete at 50%); the other learner a quarter.
+        $session = tracker::start_session($tv, (int)$this->student->id);
+        $this->beat($tv, $cm, $session, 1, 15, [[0, 15]]);
+        $this->beat($tv, $cm, $session, 2, 15, [[15, 30]]);
+        $this->assertSame(50, (int)$this->progress($tv)->watchthreshold);
+        $othersession = tracker::start_session($tv, (int)$other->id);
+        $this->clock->bump(15);
+        tracker::heartbeat($tv, $cm, (int)$other->id, $othersession->token, 1, [['start' => 0, 'end' => 15]]);
+
+        // Raised to 80%: the student stays complete, met at 50%.
+        $sink = $this->redirectEvents();
+        $this->assertSame(0, tracker::change_threshold($tv, $cm, 80));
+        $events = array_filter($sink->get_events(), fn($e) => $e instanceof \mod_trackedvideo\event\threshold_changed);
+        $this->assertCount(1, $events);
+        $this->assertSame(80, reset($events)->other['newpercent']);
+        $sink->close();
+        $cm = get_fast_modinfo($this->course->id)->get_cm($cm->id);
+        $this->assertSame(COMPLETION_COMPLETE, $this->completion_state($cm));
+        $this->assertSame(50, (int)$this->progress($tv)->watchthreshold);
+        global $PAGE;
+        $PAGE->set_url('/mod/trackedvideo/report.php', ['id' => $cm->id]);
+        $table = new report_table($tv, $cm, 0, report_table::FILTER_ALL, new \moodle_url('/mod/trackedvideo/report.php'));
+        $row = (object)['completionstate' => COMPLETION_COMPLETE, 'overrideby' => null, 'timewatched' => 1, 'watchthreshold' => 50];
+        $this->assertSame(
+            get_string('metatthreshold', 'mod_trackedvideo', (object)['status' => get_string('complete', 'mod_trackedvideo'),
+                'percent' => 50]),
+            $table->col_status($row)
+        );
+
+        // Lowered to 25%: the other learner becomes complete without another visit, recorded at 25%.
+        $this->assertSame(1, tracker::change_threshold($tv, $cm, 25));
+        $cm = get_fast_modinfo($this->course->id)->get_cm($cm->id);
+        $completion = new \completion_info($this->course);
+        $this->assertSame(COMPLETION_COMPLETE, (int)$completion->get_data($cm, false, (int)$other->id)->completionstate);
+        global $DB;
+        $this->assertSame(25, (int)$DB->get_field(
+            'trackedvideo_progress',
+            'watchthreshold',
+            ['trackedvideoid' => $tv->id, 'userid' => $other->id]
+        ));
+        $this->assertSame(25, (int)$DB->get_field('trackedvideo', 'completionwatchpercent', ['id' => $tv->id]));
+    }
+
+    public function test_which_parts_were_played(): void {
+        // A 150-second video: parts 0-60, 60-120, 120-150.
+        $full = playback::apply('', [[0, 150]], 1000)['map'];
+        $half = playback::apply('', [[0, 30], [120, 135]], 1000)['map'];
+        $bins = playback::heatmap([$full, $half], 150);
+        $this->assertCount(3, $bins);
+        $this->assertSame([0, 60, 120], array_column($bins, 'start'));
+        $this->assertSame([60, 120, 150], array_column($bins, 'end'));
+        $this->assertEqualsWithDelta(1.5, $bins[0]['played'], 0.0001);
+        $this->assertEqualsWithDelta(1.0, $bins[1]['played'], 0.0001);
+        $this->assertEqualsWithDelta(1.5, $bins[2]['played'], 0.0001);
+        // A long video gets longer parts, never more than MAX_BINS.
+        $this->assertSame(60, playback::bin_seconds(3600));
+        $this->assertSame(180, playback::bin_seconds(6 * 3600));
+        $this->assertSame([], playback::heatmap([$full], 0));
+
+        [$tv, $cm] = $this->make_activity(['durationminutes' => 2, 'requiredminutes' => 2]);
+        $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $session = tracker::start_session($tv, (int)$this->student->id);
+        $this->beat($tv, $cm, $session, 1, 15, [[0, 15]]);
+        $parts = tracker::played_parts($tv, \context_module::instance($cm->id), 0);
+        $this->assertSame(2, $parts['learners']);
+        $this->assertSame(1, $parts['viewers']);
+        $this->assertEqualsWithDelta(0.25, $parts['bins'][0]['played'], 0.0001);
     }
 
     /**

@@ -111,5 +111,42 @@ function xmldb_trackedvideo_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120202, 'trackedvideo');
     }
 
+    if ($oldversion < 2026120203) {
+        // Player size, viewing statistics, the threshold a completion was met at, and page time the player could not
+        // back up while the fallback is off.
+        $additions = [
+            'trackedvideo' => [
+                new xmldb_field('playersize', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, 'large', 'playerseconds'),
+            ],
+            'trackedvideo_progress' => [
+                new xmldb_field('unverifiedseconds', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'fallbackseconds'),
+                new xmldb_field('watchthreshold', XMLDB_TYPE_INTEGER, '3', null, XMLDB_NOTNULL, null, '0', 'timewatched'),
+                new xmldb_field('visits', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'lastposition'),
+                new xmldb_field('views', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'visits'),
+                new xmldb_field('timefirstview', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'views'),
+                new xmldb_field('timelastview', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'timefirstview'),
+                new xmldb_field('timelastaccess', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'timelastview'),
+            ],
+            'trackedvideo_session' => [
+                new xmldb_field('lastplayed', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'lastheartbeat'),
+            ],
+        ];
+        foreach ($additions as $tablename => $fields) {
+            $table = new xmldb_table($tablename);
+            foreach ($fields as $field) {
+                if (!$dbman->field_exists($table, $field)) {
+                    $dbman->add_field($table, $field);
+                }
+            }
+        }
+        // Completions met before the threshold was recorded: the activity's threshold now is the best record there is.
+        $DB->execute(
+            "UPDATE {trackedvideo_progress}
+                SET watchthreshold = (SELECT t.completionwatchpercent FROM {trackedvideo} t WHERE t.id = trackedvideoid)
+              WHERE timewatched IS NOT NULL"
+        );
+        upgrade_mod_savepoint(true, 2026120203, 'trackedvideo');
+    }
+
     return true;
 }

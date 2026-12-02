@@ -23,8 +23,14 @@
  * The page also measures how many seconds since its previous heartbeat counted, and sends that. For a YouTube or
  * Vimeo video the player is the evidence: time counts while the video plays. If the player cannot be read (its
  * script is blocked, say), the page falls back to counting the time it is open, sends those seconds as fallback,
- * and the server notes them. With the site's rule, nothing counts while the page is hidden. The server credits no
- * more than the page says, nor more than its own clock allows; that clock also bounds the playback reported.
+ * and the server credits them while the site allows the fallback and records them otherwise. With the site's rule,
+ * nothing counts while the page is hidden. The server credits no more than the page says, nor more than its own
+ * clock allows; that clock also bounds the playback reported.
+ *
+ * Heartbeats go about every 15 seconds, with a little jitter so many pages opened together spread out, and at once
+ * when the video pauses or the page is hidden. A heartbeat that fails is retried with growing waits (up to a minute)
+ * and its ranges and counted time go with the next one; the page says when progress cannot be saved and when saving
+ * works again, and when the player cannot report the learner's viewing.
  *
  * @module     mod_trackedvideo/tracker
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -41,8 +47,14 @@ let cmid = 0;
 let token = null;
 /** @type {number} Last sequence number sent. */
 let seq = 0;
-/** @type {?number} Interval id. */
+/** @type {?number} Timeout id of the next heartbeat. */
 let timer = null;
+/** @type {boolean} Whether the page is sending heartbeats (false once it has gone away). */
+let running = false;
+/** @type {number} Heartbeats in a row that could not be sent. */
+let failures = 0;
+/** @type {string} The save status shown: '' (none), 'failed', 'resumed' or 'noplayer'. */
+let syncshown = '';
 /** @type {number} Milliseconds between heartbeats. */
 let intervalms = 15000;
 /** @type {boolean} Whether a request is in flight. */
@@ -74,6 +86,15 @@ let counting = '';
 /** @type {number} Milliseconds between samples of whether the page is counting. */
 const SAMPLE_MS = 1000;
 
+/** @type {number} Longest wait between attempts while heartbeats fail. */
+const MAX_BACKOFF_MS = 60000;
+
+/** @type {number} Share of the interval added or taken at random, so pages opened together spread out. */
+const JITTER = 0.1;
+
+/** @type {number} Milliseconds the "saved again" message stays. */
+const RESUMED_MS = 8000;
+
 /** @type {number} Milliseconds after which a request counts as failed, so a hung request cannot stop the heartbeat. */
 const REQUEST_TIMEOUT = 20000;
 
@@ -93,7 +114,7 @@ const call = (methodname, args) => Promise.race([
 
 /**
  * What counts now: 'evidence' (the page time of a host without playback reports, or a YouTube or Vimeo video
- * playing), 'fallback' (the player cannot be read, so the page time stands in) or '' (nothing).
+ * playing), 'fallback' (the player cannot be read, so the page time is sent as fallback seconds) or '' (nothing).
  *
  * @returns {string}
  */
@@ -105,7 +126,8 @@ const countsNow = () => {
         case 'ready':
             return recorder.playing() ? 'evidence' : '';
         case 'failed':
-            return rules.fallback ? 'fallback' : '';
+            // Sent either way: the server credits it only while the site allows the fallback, and records it otherwise.
+            return 'fallback';
         case 'loading':
             // The player's script is still loading: nothing is known yet.
             return '';
@@ -127,7 +149,12 @@ const sample = () => {
         fallbackms += elapsed;
     }
     sampledat = now;
+    const was = counting;
     counting = countsNow();
+    if (was === 'evidence' && counting === '' && player === 'ready') {
+        // The video paused or ended: send what was played now rather than at the next heartbeat.
+        flush();
+    }
 };
 
 /**
@@ -155,6 +182,71 @@ const restoreCounted = (counted) => {
 };
 
 /**
+ * A position as m:ss, or h:mm:ss from an hour (as the server's playback::format_time()).
+ *
+ * @param {number} seconds
+ * @returns {string}
+ */
+const formatTime = (seconds) => {
+    const total = Math.max(0, Math.floor(seconds));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = String(total % 60).padStart(2, '0');
+    return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${secs}` : `${minutes}:${secs}`;
+};
+
+/**
+ * Show a save status: 'failed' (progress could not be saved), 'resumed' (saved again, shown for a while), 'noplayer'
+ * (the player cannot report viewing) or '' (nothing to say). A failure outranks the player message.
+ *
+ * @param {string} status
+ */
+const showSync = async(status) => {
+    if (status === '' && player === 'failed') {
+        status = 'noplayer';
+    }
+    if (status === syncshown) {
+        return;
+    }
+    syncshown = status;
+    const region = document.querySelector('[data-region="mod-trackedvideo"] [data-region="syncstatus"]');
+    if (!region) {
+        return;
+    }
+    const keys = {
+        failed: 'syncfailed',
+        resumed: 'syncresumed',
+        noplayer: rules.fallback ? 'playerunavailablefallback' : 'playerunavailable',
+    };
+    region.textContent = status ? await getString(keys[status], 'mod_trackedvideo') : '';
+    region.classList.toggle('text-danger', status === 'failed' || status === 'noplayer');
+    if (status === 'resumed') {
+        window.setTimeout(() => {
+            if (syncshown === 'resumed') {
+                showSync('');
+            }
+        }, RESUMED_MS);
+    }
+};
+
+/**
+ * Note whether the last attempt to save worked.
+ *
+ * @param {boolean} saved
+ */
+const noteSaved = (saved) => {
+    if (saved) {
+        if (failures > 0) {
+            showSync('resumed');
+        }
+        failures = 0;
+    } else {
+        failures += 1;
+        showSync('failed');
+    }
+};
+
+/**
  * Show the credited time and the status.
  *
  * @param {Object} result Progress fields of a response.
@@ -175,7 +267,16 @@ const update = async(result) => {
     if (watched && result.tracksplayback && result.watchedpercent !== shownpercent) {
         watched.textContent = await getString('watchedtext', 'mod_trackedvideo', result.watchedpercent);
         shownpercent = result.watchedpercent;
+        const bar = root.querySelector('[data-region="watchedbar"]');
+        if (bar) {
+            bar.setAttribute('aria-valuenow', String(result.watchedpercent));
+            const fill = bar.querySelector('.progress-bar');
+            if (fill) {
+                fill.style.width = result.watchedpercent + '%';
+            }
+        }
     }
+    await updatePlayed(root, result);
     if (result.complete !== wasmet) {
         const status = root.querySelector('[data-region="status"]');
         if (status) {
@@ -190,6 +291,36 @@ const update = async(result) => {
 };
 
 /**
+ * Show the time played and what the watched-percentage rule still needs.
+ *
+ * @param {HTMLElement} root The activity's region.
+ * @param {Object} result Progress fields of a response.
+ */
+const updatePlayed = async(root, result) => {
+    if (!result.tracksplayback) {
+        return;
+    }
+    const time = root.querySelector('[data-region="watchedtime"]');
+    if (time && result.lengthseconds > 0) {
+        time.textContent = await getString('watchedtime', 'mod_trackedvideo', {
+            watched: formatTime(Math.min(result.watchedseconds, result.lengthseconds)),
+            length: formatTime(result.lengthseconds),
+        });
+        time.hidden = false;
+    }
+    const requirement = root.querySelector('[data-region="watchrequirement"]');
+    if (requirement && result.watchrequired > 0) {
+        requirement.textContent = result.watchremaining > 0
+            ? await getString('watchrequirement', 'mod_trackedvideo', {
+                percent: result.watchrequired,
+                remaining: formatTime(result.watchremaining),
+            })
+            : await getString('watchrequirementmet', 'mod_trackedvideo', result.watchrequired);
+        requirement.hidden = false;
+    }
+};
+
+/**
  * Start a session.
  *
  * @returns {Promise}
@@ -200,10 +331,12 @@ const start = async() => {
         token = result.token;
         seq = 0;
         intervalms = Math.max(5, result.intervalseconds) * 1000;
+        noteSaved(true);
         await update(result);
     } catch (e) {
-        // Not tracked now; the next tick tries again.
+        // Not tracked now; the next heartbeat tries again.
         token = null;
+        noteSaved(false);
     }
 };
 
@@ -234,8 +367,10 @@ const beat = async() => {
                 recorder.restore(ranges);
             }
             restoreCounted(counted);
+            noteSaved(false);
             throw e;
         }
+        noteSaved(true);
         if (result.status === 'busy') {
             if (recorder) {
                 recorder.restore(ranges);
@@ -262,6 +397,46 @@ const beat = async() => {
 };
 
 /**
+ * Wait before the next heartbeat: the interval with a little jitter, or longer while heartbeats fail.
+ *
+ * @returns {number} Milliseconds.
+ */
+const nextDelay = () => {
+    const base = failures > 0 ? Math.min(MAX_BACKOFF_MS, intervalms * Math.pow(2, failures - 1)) : intervalms;
+    return Math.round(base * (1 - JITTER + Math.random() * 2 * JITTER));
+};
+
+/**
+ * Plan the next heartbeat.
+ *
+ * @param {number} delay Milliseconds.
+ */
+const schedule = (delay) => {
+    if (timer !== null) {
+        window.clearTimeout(timer);
+    }
+    timer = running ? window.setTimeout(tick, delay) : null;
+};
+
+/**
+ * Send a heartbeat, then plan the next one.
+ */
+const tick = async() => {
+    timer = null;
+    await beat();
+    schedule(nextDelay());
+};
+
+/**
+ * Send a heartbeat now (the video paused, the page was hidden), unless one is on its way or heartbeats are failing.
+ */
+const flush = () => {
+    if (running && token && !busy && failures === 0) {
+        schedule(0);
+    }
+};
+
+/**
  * The video length the player reports, 0 when unknown.
  *
  * @returns {number}
@@ -279,8 +454,9 @@ const playerPosition = () => (recorder ? recorder.position() : -1);
  * Try a last heartbeat as the page goes away. It may not arrive: the server never relies on it.
  */
 const farewell = () => {
+    running = false;
     if (timer !== null) {
-        window.clearInterval(timer);
+        window.clearTimeout(timer);
         timer = null;
     }
     if (!token || !navigator.sendBeacon) {
@@ -323,26 +499,33 @@ export const init = (coursemoduleid, intervalseconds, provider, countrules) => {
             sample();
             player = r ? 'ready' : 'failed';
             counting = countsNow();
+            showSync(syncshown === 'failed' ? 'failed' : '');
             return r;
         }).catch(() => {
             sample();
             player = 'failed';
             counting = countsNow();
+            showSync(syncshown === 'failed' ? 'failed' : '');
         });
     }
     sample();
     window.setInterval(sample, SAMPLE_MS);
-    document.addEventListener('visibilitychange', sample);
-    const run = async() => {
-        await start();
-        if (timer === null) {
-            timer = window.setInterval(beat, intervalms);
+    document.addEventListener('visibilitychange', () => {
+        sample();
+        if (document.hidden) {
+            // The page may not come back (a phone puts it away): save what there is now.
+            flush();
         }
+    });
+    const run = async() => {
+        running = true;
+        await start();
+        schedule(nextDelay());
     };
     window.addEventListener('pagehide', farewell);
     window.addEventListener('pageshow', (e) => {
         // Back from the back/forward cache: a new visit, a new session.
-        if (e.persisted && timer === null) {
+        if (e.persisted && !running) {
             run();
         }
     });

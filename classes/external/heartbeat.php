@@ -127,7 +127,7 @@ class heartbeat extends external_api {
             max(-1, $params['activeseconds']),
             max(0, $params['fallbackseconds'])
         );
-        return ['status' => $result['status']] + access::progress_for_return($result['progress']);
+        return ['status' => $result['status']] + access::progress_for_return($result['progress'], $cm, (int)$USER->id);
     }
 
     /**

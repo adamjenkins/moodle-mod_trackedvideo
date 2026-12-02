@@ -20,6 +20,7 @@ use core\output\named_templatable;
 use core\output\renderable;
 use core\output\renderer_base;
 use mod_trackedvideo\local\embed;
+use mod_trackedvideo\local\playback;
 use mod_trackedvideo\local\tracker;
 
 /**
@@ -71,7 +72,12 @@ class view_page implements named_templatable, renderable {
         $progress = $this->tracked ? tracker::get_progress($this->trackedvideo, (int)$USER->id) : null;
         // Continue from where the learner left off (YouTube and Vimeo, when resuming is enabled).
         $start = $progress ? \mod_trackedvideo\local\playback::resume_position($this->trackedvideo, $progress->lastposition) : 0;
-        $data = embed::export_for_template((string)$this->trackedvideo->embedcode, $name, $start);
+        $data = embed::export_for_template(
+            (string)$this->trackedvideo->embedcode,
+            $name,
+            $start,
+            (string)($this->trackedvideo->playersize ?? embed::SIZE_LARGE)
+        );
         $data['resumetext'] = ($start > 0 && $data['hasplayer'] && $data['provider'] !== '')
             ? get_string('resumingat', 'mod_trackedvideo', \mod_trackedvideo\local\playback::format_time($start))
             : '';
@@ -88,10 +94,16 @@ class view_page implements named_templatable, renderable {
         // Earned time stays visible to a learner even while no video can be shown.
         $data['showprogress'] = $this->tracked && !empty($this->trackedvideo->showprogress);
         if ($progress) {
+            $progress->complete = tracker::completion_state($this->cm, (int)$USER->id, $progress->complete);
             $data['progresstext'] = self::progress_text($progress->totalseconds, $progress->requiredseconds);
             $data['met'] = $progress->complete;
             $data['tracksplayback'] = $progress->tracksplayback;
             $data['watchedtext'] = get_string('watchedtext', 'mod_trackedvideo', $progress->watchedpercent);
+            $data['watchedpercent'] = $progress->watchedpercent;
+            $data['watchedtime'] = self::watched_time_text($progress->evidenceseconds, $progress->lengthseconds);
+            $data['watchrequirement'] = self::watch_requirement_text($progress->watchrequired, $progress->watchremaining);
+            // For YouTube and Vimeo the share watched is the measure; viewing time is shown when a rule uses it.
+            $data['showtime'] = !$progress->tracksplayback || !empty($this->trackedvideo->completionrequiredtime);
         }
         $data['tracked'] = $data['tracked'] && empty($data['tracksplayback']);
         $data['trackedplayback'] = $this->tracked && $data['hasplayer'] && !empty($data['tracksplayback']);
@@ -101,6 +113,43 @@ class view_page implements named_templatable, renderable {
             );
         }
         return $data;
+    }
+
+    /**
+     * "25:12 of 1:00:00 played", or '' when the video's length is not known.
+     *
+     * @param int $seconds Seconds watched.
+     * @param int $length Video length.
+     * @return string
+     */
+    public static function watched_time_text(int $seconds, int $length): string {
+        if ($length <= 0) {
+            return '';
+        }
+        return get_string('watchedtime', 'mod_trackedvideo', (object)[
+            'watched' => playback::format_time(min($seconds, $length)),
+            'length' => playback::format_time($length),
+        ]);
+    }
+
+    /**
+     * What the watched-percentage rule still needs, or '' when the rule is off.
+     *
+     * @param int $percent Required percentage, 0 when off.
+     * @param int $remaining Seconds still to watch.
+     * @return string
+     */
+    public static function watch_requirement_text(int $percent, int $remaining): string {
+        if ($percent <= 0) {
+            return '';
+        }
+        if ($remaining <= 0) {
+            return get_string('watchrequirementmet', 'mod_trackedvideo', $percent);
+        }
+        return get_string('watchrequirement', 'mod_trackedvideo', (object)[
+            'percent' => $percent,
+            'remaining' => playback::format_time($remaining),
+        ]);
     }
 
     /**

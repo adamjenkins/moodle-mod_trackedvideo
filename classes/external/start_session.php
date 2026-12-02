@@ -56,7 +56,7 @@ class start_session extends external_api {
         return [
             'token' => $session->token,
             'intervalseconds' => tracker::HEARTBEAT_SECONDS,
-        ] + access::progress_for_return($progress);
+        ] + access::progress_for_return($progress, $cm, (int)$USER->id);
     }
 
     /**

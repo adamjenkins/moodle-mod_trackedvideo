@@ -44,8 +44,51 @@ class embed {
         'strict-origin-when-cross-origin',
     ];
 
+    /** @var string Player at most 480 pixels wide. */
+    public const SIZE_SMALL = 'small';
+    /** @var string Player at most 640 pixels wide. */
+    public const SIZE_MEDIUM = 'medium';
+    /** @var string Player at most 960 pixels wide (the default). */
+    public const SIZE_LARGE = 'large';
+    /** @var string Player as wide as the page's content area. */
+    public const SIZE_FULL = 'full';
+
     /** @var float Height as a percentage of width when the code gives no usable size (16:9). */
     public const DEFAULT_RATIO = 56.25;
+
+    /**
+     * The player sizes, for a select.
+     *
+     * @return array<string, string> Size => label.
+     */
+    public static function size_options(): array {
+        $options = [];
+        foreach ([self::SIZE_SMALL, self::SIZE_MEDIUM, self::SIZE_LARGE, self::SIZE_FULL] as $size) {
+            $options[$size] = get_string('playersize_' . $size, 'mod_trackedvideo');
+        }
+        return $options;
+    }
+
+    /**
+     * A stored player size, or large when it is not one of the sizes.
+     *
+     * @param string|null $size Stored value.
+     * @return string
+     */
+    public static function clean_size(?string $size): string {
+        return in_array($size, [self::SIZE_SMALL, self::SIZE_MEDIUM, self::SIZE_LARGE, self::SIZE_FULL], true)
+            ? $size : self::SIZE_LARGE;
+    }
+
+    /**
+     * The site's default player size for new activities.
+     *
+     * @return string
+     */
+    public static function default_size(): string {
+        $size = get_config('mod_trackedvideo', 'playersize');
+        return self::clean_size($size === false ? null : (string)$size);
+    }
 
     /**
      * The administrator's allowed hosts, one per line; "*.example.com" allows every subdomain.
@@ -89,7 +132,8 @@ class embed {
     }
 
     /**
-     * Parse embed code: an iframe element (possibly wrapped in other markup) or a bare https URL.
+     * Parse embed code: an iframe element (possibly wrapped in other markup), a link to a Vimeo or YouTube video page
+     * (player_link()), or a bare https URL of a player.
      *
      * @param string $code The pasted code.
      * @param string[]|null $allowedhosts Host patterns; null reads the site setting.
@@ -122,8 +166,10 @@ class embed {
             return $result;
         }
 
+        $allowedhosts = $allowedhosts ?? self::allowed_hosts();
         if (!str_contains($code, '<')) {
-            $src = $code;
+            // A link: a Vimeo or YouTube page address becomes its player's address; any other link is used as given.
+            $src = self::player_link($code, $allowedhosts) ?? $code;
         } else {
             $iframe = self::find_iframe($code, $result);
             if (!$iframe) {
@@ -151,7 +197,7 @@ class embed {
             }
         }
 
-        $checked = self::check_src($src, $allowedhosts ?? self::allowed_hosts());
+        $checked = self::check_src($src, $allowedhosts);
         if ($checked['error']) {
             $result['error'] = $checked['error'];
             $result['errorparam'] = $checked['errorparam'];
@@ -160,6 +206,68 @@ class embed {
         $result['src'] = $checked['src'];
         $result['provider'] = playback::provider($checked['src']);
         return $result;
+    }
+
+    /**
+     * The player address for a link to a Vimeo or YouTube video page, so staff can paste the link they see in the
+     * browser instead of embed code. Vimeo: vimeo.com/ID, vimeo.com/ID/HASH (an unlisted video's privacy code, kept as
+     * h=), the channel, group, showcase and album forms, and a player.vimeo.com address, which is kept as it is.
+     * YouTube: watch?v=ID, youtu.be/ID, /shorts/ID and /live/ID, made into the embed address on
+     * www.youtube-nocookie.com, or www.youtube.com when only that host is allowed.
+     *
+     * @param string $link The pasted link.
+     * @param string[] $allowedhosts Host patterns.
+     * @return string|null The player address, or null when the link is not a video page link of either site.
+     */
+    public static function player_link(string $link, array $allowedhosts): ?string {
+        $link = trim($link);
+        if (!preg_match('~^(https?:)?//~i', $link)) {
+            $link = 'https://' . $link;
+        }
+        $parts = @parse_url($link);
+        if (!$parts || empty($parts['host'])) {
+            return null;
+        }
+        $host = strtolower(preg_replace('/^(www|m)\./', '', $parts['host']));
+        $path = rtrim($parts['path'] ?? '', '/');
+        parse_str($parts['query'] ?? '', $query);
+        if ($host === 'vimeo.com') {
+            $patterns = [
+                '~^/(\d+)(?:/([0-9a-f]{6,40}))?$~i',
+                '~^/channels/[^/]+/(\d+)(?:/([0-9a-f]{6,40}))?$~i',
+                '~^/groups/[^/]+/videos/(\d+)(?:/([0-9a-f]{6,40}))?$~i',
+                '~^/(?:showcase|album)/\d+/video/(\d+)(?:/([0-9a-f]{6,40}))?$~i',
+                '~^/manage/videos/(\d+)(?:/([0-9a-f]{6,40}))?$~i',
+            ];
+            foreach ($patterns as $pattern) {
+                if (preg_match($pattern, $path, $m)) {
+                    $hash = $m[2] ?? '';
+                    if ($hash === '' && is_string($query['h'] ?? null) && preg_match('/^[0-9a-f]{6,40}$/i', $query['h'])) {
+                        $hash = $query['h'];
+                    }
+                    return 'https://player.vimeo.com/video/' . $m[1] . ($hash !== '' ? '?h=' . strtolower($hash) : '');
+                }
+            }
+            return null;
+        }
+        $id = null;
+        if ($host === 'youtu.be' && preg_match('~^/([A-Za-z0-9_-]{6,})$~', $path, $m)) {
+            $id = $m[1];
+        } else if ($host === 'youtube.com') {
+            if ($path === '/watch' && is_string($query['v'] ?? null) && preg_match('/^[A-Za-z0-9_-]{6,}$/', $query['v'])) {
+                $id = $query['v'];
+            } else if (preg_match('~^/(?:shorts|live)/([A-Za-z0-9_-]{6,})$~', $path, $m)) {
+                $id = $m[1];
+            }
+        }
+        if ($id === null) {
+            return null;
+        }
+        $embedhost = 'www.youtube-nocookie.com';
+        if (!self::host_allowed($embedhost, $allowedhosts) && self::host_allowed('www.youtube.com', $allowedhosts)) {
+            $embedhost = 'www.youtube.com';
+        }
+        return 'https://' . $embedhost . '/embed/' . $id;
     }
 
     /**
@@ -263,9 +371,15 @@ class embed {
      * @param string $code The stored embed code.
      * @param string $fallbacktitle Accessible title when the code has none (the activity name).
      * @param int $start Seconds to start the video at (resuming); 0 for the video's own start.
+     * @param string $size Player size (SIZE_ constants); the width is capped by the page.
      * @return array
      */
-    public static function export_for_template(string $code, string $fallbacktitle, int $start = 0): array {
+    public static function export_for_template(
+        string $code,
+        string $fallbacktitle,
+        int $start = 0,
+        string $size = self::SIZE_LARGE
+    ): array {
         $parsed = self::parse($code);
         if ($parsed['error']) {
             return [
@@ -281,6 +395,7 @@ class embed {
             'allow' => $parsed['allow'],
             'referrerpolicy' => $parsed['referrerpolicy'],
             'ratio' => sprintf('%.4F', $parsed['ratio']),
+            'size' => self::clean_size($size),
         ];
     }
 

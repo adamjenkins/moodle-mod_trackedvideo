@@ -113,6 +113,7 @@ $countnote = tracker::count_note(\mod_trackedvideo\local\playback::tracks_playba
 echo html_writer::tag('p', get_string('pagetimeexplained', 'mod_trackedvideo') . ' ' . $countnote, ['class' => 'text-muted']);
 if (\mod_trackedvideo\local\playback::tracks_playback($trackedvideo)) {
     echo html_writer::tag('p', get_string('watchedexplained', 'mod_trackedvideo'), ['class' => 'text-muted']);
+    echo html_writer::tag('p', get_string('viewsexplained', 'mod_trackedvideo'), ['class' => 'text-muted']);
     echo html_writer::tag('p', get_string('checkexplained', 'mod_trackedvideo'), ['class' => 'text-muted']);
 }
 if (!tracker::has_player($trackedvideo)) {
@@ -140,9 +141,58 @@ if ($nogroup) {
 } else {
     $table->show_download_buttons_at([TABLE_P_BOTTOM]);
     $table->out(50, true);
+    echo html_writer::start_div('d-flex flex-wrap gap-2');
     if ($access->can_reset_all() && tracker::count_learners_with_time($trackedvideo, $context) > 0) {
         $reseturl = new moodle_url($url, ['action' => 'reset', 'userid' => 0]);
         echo $OUTPUT->single_button($reseturl, get_string('resetall', 'mod_trackedvideo'), 'get');
+    }
+    if ((int)$trackedvideo->completionwatchpercent > 0 && tracker::can_change_threshold($context)) {
+        $thresholdurl = new moodle_url('/mod/trackedvideo/threshold.php', ['id' => $cm->id]);
+        echo $OUTPUT->single_button($thresholdurl, get_string('changethreshold', 'mod_trackedvideo'), 'get');
+    }
+    echo html_writer::end_div();
+
+    // Which parts of the video were played: the share of each part, over all learners and over those who played.
+    if (\mod_trackedvideo\local\playback::tracks_playback($trackedvideo)) {
+        $parts = tracker::played_parts($trackedvideo, $context, $groupid);
+        if ($parts['bins'] && $parts['viewers'] > 0) {
+            echo $OUTPUT->heading(get_string('playedparts', 'mod_trackedvideo'), 3, 'mt-4');
+            echo html_writer::tag('p', get_string('playedpartsexplained', 'mod_trackedvideo', (object)[
+                'bin' => format_float(\mod_trackedvideo\local\playback::bin_seconds(
+                    \mod_trackedvideo\local\playback::length($trackedvideo)
+                ) / MINSECS, 0),
+                'learners' => $parts['learners'],
+                'viewers' => $parts['viewers'],
+            ]), ['class' => 'text-muted']);
+            $labels = [];
+            $all = [];
+            $viewers = [];
+            foreach ($parts['bins'] as $bin) {
+                $labels[] = \mod_trackedvideo\local\playback::format_time($bin['start']) . '-' .
+                    \mod_trackedvideo\local\playback::format_time($bin['end']);
+                $all[] = $parts['learners'] > 0 ? round($bin['played'] * 100 / $parts['learners'], 1) : 0;
+                $viewers[] = round($bin['played'] * 100 / $parts['viewers'], 1);
+            }
+            $chart = new \core\chart_bar();
+            $chart->set_labels($labels);
+            $chart->add_series(new \core\chart_series(
+                get_string('playedpartsall', 'mod_trackedvideo', $parts['learners']),
+                $all
+            ));
+            $chart->add_series(new \core\chart_series(
+                get_string('playedpartsviewers', 'mod_trackedvideo', $parts['viewers']),
+                $viewers
+            ));
+            $yaxis = new \core\chart_axis();
+            $yaxis->set_min(0);
+            $yaxis->set_max(100);
+            $yaxis->set_label(get_string('playedpartsaxis', 'mod_trackedvideo'));
+            $chart->set_yaxis($yaxis);
+            $xaxis = new \core\chart_axis();
+            $xaxis->set_label(get_string('playedpartspart', 'mod_trackedvideo'));
+            $chart->set_xaxis($xaxis);
+            echo $OUTPUT->render($chart);
+        }
     }
 }
 echo $OUTPUT->footer();

@@ -25,13 +25,14 @@ Feature: Show an embedded video, record time on the page and report it
     Given I log in as "teacher1"
     When I add a "trackedvideo" activity to course "Course 1" section "1" and I fill the form with:
       | Name                            | Week 3 lecture            |
-      | Video embed code                | <script>alert(1)</script> |
+      | Video link or embed code        | <script>alert(1)</script> |
+      | Recording duration (minutes)    | 60                        |
       | Required viewing time (minutes) | 45                        |
     Then I should see "No iframe was found in the embed code."
-    And I set the field "Video embed code" to "<iframe src='https://evil.example/v'></iframe>"
+    And I set the field "Video link or embed code" to "<iframe src='https://evil.example/v'></iframe>"
     And I press "Save and display"
     And I should see "Videos from evil.example are not allowed on this site."
-    And I set the field "Video embed code" to "<div><iframe src='https://www.youtube-nocookie.com/embed/abc123' title='Week 3 recording' onload='alert(1)'></iframe></div><script>alert(2)</script>"
+    And I set the field "Video link or embed code" to "<div><iframe src='https://www.youtube-nocookie.com/embed/abc123' title='Week 3 recording' onload='alert(1)'></iframe></div><script>alert(2)</script>"
     And I press "Preview video"
     And "iframe[src^='https://www.youtube-nocookie.com/embed/abc123?enablejsapi=1'][title='Week 3 recording']" "css_element" should exist
     And "iframe[onload]" "css_element" should not exist
@@ -49,7 +50,7 @@ Feature: Show an embedded video, record time on the page and report it
     Given I log in as "teacher1"
     When I add a "trackedvideo" activity to course "Course 1" section "1" and I fill the form with:
       | Name                            | Graded clip                                                                        |
-      | Video embed code                | <iframe src='https://www.youtube-nocookie.com/embed/abc123' title='Clip'></iframe> |
+      | Video link or embed code        | <iframe src='https://www.youtube-nocookie.com/embed/abc123' title='Clip'></iframe> |
       | Recording duration (minutes)    | 20                                                                                 |
       | Required viewing time (minutes) | 10                                                                                 |
       | grade[modgrade_type]            | Point                                                                              |
@@ -117,16 +118,17 @@ Feature: Show an embedded video, record time on the page and report it
   @javascript
   Scenario: For a YouTube video the player is the evidence: no time counts while the video is not playing
     Given the following "activities" exist:
-      | activity     | name       | course | idnumber | requiredminutes | completion | completionrequiredtime |
-      | trackedvideo | Short clip | C1     | tv2      | 1               | 2          | 1                      |
+      | activity     | name       | course | idnumber | requiredminutes | completion | completionrequiredtime | completionwatchpercent |
+      | trackedvideo | Short clip | C1     | tv2      | 1               | 2          | 1                      | 65                     |
     When I am on the "Short clip" "trackedvideo activity" page logged in as "student1"
-    Then I should see "Viewing time counts while the video plays and the page is showing on screen."
+    Then I should see "Viewing time counts while the video plays."
+    And I should see "65% of the video is needed for completion" in the "[data-region='progress']" "css_element"
     And I wait "35" seconds
     And I should see "Viewing time: 0 of 1 minutes"
     And I am on the "Short clip" "trackedvideo activity" page logged in as "teacher1"
     And I navigate to "Viewing report" in current page administration
-    And I should see "Viewing time counts while the video plays and the page is showing on screen."
-    And I should see "If the player cannot report playback, time with the page showing counts instead."
+    And I should see "Viewing time counts while the video plays."
+    And I should not see "If the player cannot report playback, time with the page showing counts instead."
     And I should see "Watched (%) is the share of the video each learner has played"
     And I should see "Watched (%)" in the "table.generaltable" "css_element"
     And I should see "Check" in the "table.generaltable" "css_element"
@@ -145,7 +147,7 @@ Feature: Show an embedded video, record time on the page and report it
     And I should see "Incomplete" in the "[data-region='status']" "css_element"
     And I should not see "Watched:"
     And I should see "This activity records how long you have this page open, for activity completion."
-    And I should see "Viewing time counts while the page is showing on screen, whether the video is playing or not."
+    And I should see "Viewing time counts while the page is open, whether the video is playing or not."
     And I wait "80" seconds
     And I should see "Viewing time: 1 of 1 minutes"
     And I should see "Complete" in the "[data-region='status']" "css_element"
@@ -213,6 +215,9 @@ Feature: Show an embedded video, record time on the page and report it
     And I should see "Show watched parts in the viewing report"
     And I should see "Count only while the page is showing"
     And I should see "Use time on the page when the player cannot report"
+    And the field "Use time on the page when the player cannot report" matches value "0"
+    And the field "Count only while the page is showing" matches value "0"
+    And I should see "Player size"
     And I set the field "Show watched parts in the viewing report" to "0"
     And I press "Save changes"
     And I should see "Changes saved"
@@ -223,3 +228,36 @@ Feature: Show an embedded video, record time on the page and report it
     And I navigate to "Viewing report" in current page administration
     Then I should see "Watched (%)" in the "table.generaltable" "css_element"
     And I should not see "Watched parts"
+
+  Scenario: A teacher pastes a Vimeo link and gets the Vimeo player at the chosen size
+    Given the following config values are set as admin:
+      | allowedhosts | player.vimeo.com | mod_trackedvideo |
+    And I log in as "teacher1"
+    When I add a "trackedvideo" activity to course "Course 1" section "1" and I fill the form with:
+      | Name                         | Week 4 recording                       |
+      | Video link or embed code     | https://vimeo.com/123456789/abcdef1234 |
+      | Recording duration (minutes) | 60                                     |
+      | Player size                  | Medium (640 px)                        |
+    And I am on the "Week 4 recording" "trackedvideo activity" page
+    Then "iframe[src^='https://player.vimeo.com/video/123456789?h=abcdef1234']" "css_element" should exist
+    And ".mod-trackedvideo-size-medium iframe" "css_element" should exist
+    And I am on the "Week 4 recording" "trackedvideo activity editing" page
+    And the following fields match these values:
+      | completionwatchpercent | 65 |
+
+  Scenario: A teacher changes the percentage required from the viewing report
+    Given the following "activities" exist:
+      | activity     | name         | course | idnumber | durationminutes | completion | completionwatchpercent |
+      | trackedvideo | Week 8 video | C1     | tv8      | 60              | 2          | 65                     |
+    When I am on the "Week 8 video" "trackedvideo activity" page logged in as "teacher1"
+    And I navigate to "Viewing report" in current page administration
+    And I press "Change the percentage required"
+    And I should see "65%"
+    And I set the field "New percentage" to "101"
+    And I press "Change the percentage required"
+    And I should see "Enter a whole number from 1 to 100."
+    And I set the field "New percentage" to "50"
+    And I press "Change the percentage required"
+    Then I should see "The percentage required is now 50%. 0 learner(s) became complete."
+    And I am on the "Week 8 video" "trackedvideo activity" page logged in as "student1"
+    And I should see "Watch 50% of the video"

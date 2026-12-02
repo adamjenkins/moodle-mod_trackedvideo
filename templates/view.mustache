@@ -27,6 +27,10 @@
     * progresstext - "Viewing time: 10 of 45 minutes"
     * tracksplayback - whether the video reports playback (YouTube, Vimeo)
     * watchedtext - "Watched: 34% of the video"
+    * watchedpercent - 34
+    * watchedtime - "15:18 of 45:00 played", or empty when the length is not known
+    * watchrequirement - "65% of the video is needed for completion: 13:57 more to watch.", or empty
+    * showtime - whether to show the viewing time (not for YouTube and Vimeo unless a rule uses it)
     * trackedplayback - tracked, and the video reports playback (the notice says so)
     * countnote - when viewing time counts, by the site's settings
     * met - whether the activity's requirements have been met
@@ -42,6 +46,10 @@
         "progresstext": "Viewing time: 10 of 45 minutes",
         "tracksplayback": true,
         "watchedtext": "Watched: 34% of the video",
+        "watchedpercent": 34,
+        "watchedtime": "15:18 of 45:00 played",
+        "watchrequirement": "65% of the video is needed for completion: 13:57 more to watch.",
+        "showtime": false,
         "trackedplayback": false,
         "countnote": "Viewing time counts while the page is showing on screen, whether the video is playing or not.",
         "met": false,
@@ -62,15 +70,27 @@
     <p class="small mt-2 mb-0" data-region="resumetext">{{resumetext}}</p>
     {{/resumetext}}
     {{#showprogress}}
-    <div class="mod-trackedvideo-progress d-flex flex-wrap gap-3 mt-3" data-region="progress">
+    <div class="mod-trackedvideo-progress mt-3" data-region="progress">
         {{#tracksplayback}}
-        <span data-region="watchedtext">{{watchedtext}}</span>
+        <div class="progress mod-trackedvideo-watchedbar mb-2" role="progressbar" aria-label="{{#str}}watchedbarlabel, mod_trackedvideo{{/str}}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{watchedpercent}}" data-region="watchedbar">
+            <div class="progress-bar" style="width: {{watchedpercent}}%;"></div>
+        </div>
         {{/tracksplayback}}
-        <span data-region="progresstext">{{progresstext}}</span>
-        <strong data-region="status">{{#met}}{{#str}}statuscomplete, mod_trackedvideo{{/str}}{{/met}}{{^met}}{{#str}}statusincomplete, mod_trackedvideo{{/str}}{{/met}}</strong>
+        <div class="d-flex flex-wrap gap-3">
+            {{#tracksplayback}}
+            <span data-region="watchedtext">{{watchedtext}}</span>
+            <span data-region="watchedtime"{{^watchedtime}} hidden{{/watchedtime}}>{{watchedtime}}</span>
+            {{/tracksplayback}}
+            <span data-region="progresstext"{{^showtime}} hidden{{/showtime}}>{{progresstext}}</span>
+            <strong data-region="status">{{#met}}{{#str}}statuscomplete, mod_trackedvideo{{/str}}{{/met}}{{^met}}{{#str}}statusincomplete, mod_trackedvideo{{/str}}{{/met}}</strong>
+        </div>
+        {{#tracksplayback}}
+        <p class="small mt-1 mb-0" data-region="watchrequirement"{{^watchrequirement}} hidden{{/watchrequirement}}>{{watchrequirement}}</p>
+        {{/tracksplayback}}
     </div>
     <div class="visually-hidden" aria-live="polite" data-region="announce"></div>
     {{/showprogress}}
+    <p class="small mt-2 mb-0" aria-live="polite" data-region="syncstatus"></p>
     {{#tracked}}
     <p class="text-muted small mt-3 mb-0">{{#str}}trackingnotice, mod_trackedvideo{{/str}} {{countnote}}</p>
     {{/tracked}}

@@ -76,6 +76,7 @@ class restore_trackedvideo_activity_structure_step extends restore_activity_stru
                 \mod_trackedvideo\local\gradesteps::decode($data->gradesteps ?? null)
             ),
             'playerseconds' => min($limit, max(0, (int)($data->playerseconds ?? 0))),
+            'playersize' => \mod_trackedvideo\local\embed::clean_size((string)($data->playersize ?? '')),
             'timecreated' => (int)($data->timecreated ?? time()),
             'timemodified' => time(),
         ];
@@ -118,8 +119,15 @@ class restore_trackedvideo_activity_structure_step extends restore_activity_stru
             'playedseconds' => max(0, (int)($data->playedseconds ?? 0)),
             'excessseconds' => max(0, (int)($data->excessseconds ?? 0)),
             'fallbackseconds' => min($limit, max(0, (int)($data->fallbackseconds ?? 0))),
+            'unverifiedseconds' => max(0, (int)($data->unverifiedseconds ?? 0)),
             'timewatched' => empty($data->timewatched) ? null : (int)$data->timewatched,
+            'watchthreshold' => empty($data->timewatched) ? 0 : min(100, max(0, (int)($data->watchthreshold ?? 0))),
             'lastposition' => min($limit, max(0, (int)($data->lastposition ?? 0))),
+            'visits' => max(0, (int)($data->visits ?? 0)),
+            'views' => max(0, (int)($data->views ?? 0)),
+            'timefirstview' => empty($data->timefirstview) ? null : (int)$data->timefirstview,
+            'timelastview' => empty($data->timelastview) ? null : (int)$data->timelastview,
+            'timelastaccess' => empty($data->timelastaccess) ? null : (int)$data->timelastaccess,
             'timecreated' => (int)($data->timecreated ?? time()),
             'timemodified' => (int)($data->timemodified ?? time()),
         ]);

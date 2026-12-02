@@ -87,6 +87,12 @@ class playback {
     /** @var int Longest video handled, in seconds (the form's longest duration, one week). */
     public const MAX_SECONDS = 10080 * 60;
 
+    /** @var string[] Features that are off until the administrator switches them on. */
+    public const DEFAULT_OFF = [self::FEATURE_COUNTVISIBLE, self::FEATURE_PAGEFALLBACK];
+
+    /** @var int Most parts in the chart of which parts of the video were played. */
+    public const MAX_BINS = 120;
+
     /**
      * Normalise reported ranges: whole seconds, inside [0, limit), sorted, overlaps merged.
      *
@@ -212,6 +218,50 @@ class playback {
     }
 
     /**
+     * Seconds in each part of the "which parts were played" chart: a minute, or more for a long video so there are no
+     * more than MAX_BINS parts.
+     *
+     * @param int $length Video length in seconds.
+     * @return int
+     */
+    public static function bin_seconds(int $length): int {
+        return max(MINSECS, (int)ceil($length / self::MAX_BINS / MINSECS) * MINSECS);
+    }
+
+    /**
+     * How much of each part of the video a group of learners played: for each part (bin_seconds() long, the last one
+     * shorter), the sum over the learners of the share of that part each one played, from 0 to 1. Divided by a number
+     * of learners, it is the average share of the part played; a learner who played half the part counts as half.
+     *
+     * @param string[] $maps The learners' stored bitmaps.
+     * @param int $length Video length in seconds.
+     * @return array<int, array{start: int, end: int, played: float}>
+     */
+    public static function heatmap(array $maps, int $length): array {
+        if ($length <= 0) {
+            return [];
+        }
+        $bin = self::bin_seconds($length);
+        $bins = [];
+        for ($start = 0; $start < $length; $start += $bin) {
+            $bins[] = ['start' => $start, 'end' => min($length, $start + $bin), 'played' => 0.0];
+        }
+        foreach ($maps as $map) {
+            $seconds = array_fill(0, count($bins), 0);
+            foreach (self::ranges((string)$map) as [$start, $end]) {
+                $end = min($end, $length);
+                for ($i = intdiv($start, $bin); $i < count($bins) && $bins[$i]['start'] < $end; $i++) {
+                    $seconds[$i] += min($end, $bins[$i]['end']) - max($start, $bins[$i]['start']);
+                }
+            }
+            foreach ($seconds as $i => $played) {
+                $bins[$i]['played'] += $played / ($bins[$i]['end'] - $bins[$i]['start']);
+            }
+        }
+        return $bins;
+    }
+
+    /**
      * The video length percentages are measured against, in seconds; 0 when it is not known.
      *
      * The teacher's recording duration (whole minutes) decides; the exact length reported by the player
@@ -290,14 +340,18 @@ class playback {
     }
 
     /**
-     * Whether an optional playback feature is switched on in the admin settings (on unless switched off).
+     * Whether an optional feature is switched on in the admin settings. A feature not yet saved by the administrator
+     * has its default: on, except counting only while the page is showing and the page-time fallback (DEFAULT_OFF).
      *
      * @param string $feature One of the FEATURE_ constants.
      * @return bool
      */
     public static function enabled(string $feature): bool {
         $value = get_config('mod_trackedvideo', $feature);
-        return $value === false || $value === null || (bool)$value;
+        if ($value === false || $value === null) {
+            return !in_array($feature, self::DEFAULT_OFF, true);
+        }
+        return (bool)$value;
     }
 
     /**
