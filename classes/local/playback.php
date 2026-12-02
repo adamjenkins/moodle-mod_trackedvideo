@@ -57,8 +57,8 @@ class playback {
     /** @var int Excess playback from which the report asks the teacher to check. */
     public const FLAG_EXCESS_SECONDS = 60;
 
-    /** @var int Page time with no playback reported from which the report asks the teacher to check. */
-    public const FLAG_NOPLAYBACK_SECONDS = 300;
+    /** @var int Page time counted in place of playback (the fallback) from which the report notes it. */
+    public const FLAG_FALLBACK_SECONDS = 60;
 
     /** @var int A position before this is not worth resuming from. */
     public const RESUME_MIN_SECONDS = 10;
@@ -78,8 +78,11 @@ class playback {
     /** @var string Admin setting: time and playback count only while the page is showing on screen (any host). */
     public const FEATURE_COUNTVISIBLE = 'countvisible';
 
-    /** @var string Admin setting: for YouTube and Vimeo, viewing time counts only while the video plays. */
-    public const FEATURE_COUNTPLAYING = 'countplaying';
+    /**
+     * @var string Admin setting: for YouTube and Vimeo, when the player cannot report playback during a visit, the
+     * time on the page counts instead (the fallback), toward viewing time and the share watched.
+     */
+    public const FEATURE_PAGEFALLBACK = 'pagefallback';
 
     /** @var int Longest video handled, in seconds (the form's longest duration, one week). */
     public const MAX_SECONDS = 10080 * 60;

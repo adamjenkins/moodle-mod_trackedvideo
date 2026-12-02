@@ -43,6 +43,7 @@
         <FIELD NAME="watchedseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Distinct seconds of the video played (bits set in watchedmap)"/>
         <FIELD NAME="playedseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Playback accepted, repeats included"/>
         <FIELD NAME="excessseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Playback reported beyond what the time on the page allows; not credited"/>
+        <FIELD NAME="fallbackseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Seconds of page time credited because the player could not report playback (YouTube, Vimeo)"/>
         <FIELD NAME="timewatched" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="When the watched percentage first met the completion rule"/>
         <FIELD NAME="lastposition" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Last position in the video, in seconds, for resuming (only stored while resuming is enabled)"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>

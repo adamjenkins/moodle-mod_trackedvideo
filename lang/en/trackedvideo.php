@@ -31,23 +31,22 @@ $string['autoduration_desc'] = 'In the activity settings, the preview of a YouTu
 $string['changewarning'] = '{$a->count} learner(s) already have viewing time on this activity. Changing the video or the required time does not erase it: learners who already met the requirement stay complete, and learners whose time meets a lower requirement become complete. To make learners watch again, reset their time in the <a href="{$a->url}">viewing report</a>.';
 $string['check'] = 'Check';
 $string['checkexcess'] = 'Playback reported beyond what the time on the page allows, or past the end of the video: {$a} min (not counted).';
-$string['checkexplained'] = 'Check notes where the player\'s reports and the time on the page do not agree: more playback reported than the page was open for, or playback past the end of the video (neither is counted), or a long time on the page with no playback reported. Both can have ordinary causes, such as a browser extension that blocks the player\'s reports, a dropped connection or a second device, so treat a note as a reason to look, not as a conclusion.';
-$string['checknoplayback'] = 'Page open for a while with no playback reported.';
+$string['checkexplained'] = 'Check notes where the evidence of viewing is weaker: playback reported beyond what the time on the page allows, or past the end of the video (neither is counted), and time counted from the page because the player could not report playback. Both can have ordinary causes, such as a browser extension that blocks the player\'s reports, a dropped connection or a second device, so treat a note as a reason to look, not as a conclusion.';
+$string['checkfallback'] = 'Counted from time on the page because the player could not report playback: {$a} min.';
 $string['complete'] = 'Complete';
 $string['completiondetail:requiredtime'] = 'Reach {$a} minutes of viewing time';
 $string['completiondetail:watchpercent'] = 'Watch {$a}% of the video';
 $string['completionrequiredtime'] = 'Spend the required viewing time on the activity page';
-$string['completionrequiredtime_help'] = 'The activity is marked complete once the learner\'s time on the activity page reaches the required viewing time. Time counts while the page is open; by default only while it is showing on screen, and for YouTube and Vimeo videos only while the video plays (the site administrator can change both).';
+$string['completionrequiredtime_help'] = 'The activity is marked complete once the learner\'s viewing time reaches the required viewing time. For YouTube and Vimeo videos, viewing time is the time the video plays (or, if the player cannot report, the time on the page); for other hosts, the time on the page. By default time counts only while the page is showing on screen.';
 $string['completionstatus'] = 'Completion status';
 $string['completionwatchpercent'] = 'Watch at least this percentage of the video';
-$string['completionwatchpercent_help'] = 'The activity is marked complete once the learner has played this percentage of the video. Each part of the video counts once, however often it is replayed, and parts skipped by moving the slider forward do not count. Playback is reported by the YouTube and Vimeo players only; for videos from other hosts, use the viewing time rule.';
+$string['completionwatchpercent_help'] = 'The activity is marked complete once the learner has played this percentage of the video. Each part of the video counts once, however often it is replayed, and parts skipped by moving the slider forward do not count. Playback is reported by the YouTube and Vimeo players only; when the player cannot report during a visit, the time on the page counts instead (unless the site administrator has switched this off). For videos from other hosts, use the viewing time rule.';
 $string['completionwatchpercentvalue'] = 'Percentage of the video';
+$string['countnote_fallback'] = 'If the player cannot report playback, time with the page showing counts instead.';
 $string['countnote_page'] = 'Viewing time counts while the page is open, whether the video is playing or not.';
 $string['countnote_pagevisible'] = 'Viewing time counts while the page is showing on screen, whether the video is playing or not.';
 $string['countnote_playing'] = 'Viewing time counts while the video plays.';
 $string['countnote_playingvisible'] = 'Viewing time counts while the video plays and the page is showing on screen.';
-$string['countplaying'] = 'Count viewing time only while the video plays';
-$string['countplaying_desc'] = 'For YouTube and Vimeo videos, viewing time counts only while the video is playing, not while it is paused, stopped or finished. If the player cannot be read (for example, a browser extension blocks it), time on the page counts as for other hosts. While this is off, viewing time counts while the page is open, as for other hosts.';
 $string['countvisible'] = 'Count only while the page is showing';
 $string['countvisible_desc'] = 'Viewing time and playback count only while the activity page is showing on screen: not while it is in a background tab, the window is minimised or the screen is locked. Applies to every host.';
 $string['durationfromvideo'] = 'The video is {$a->length} long: the recording duration was set to {$a->minutes} minutes.';
@@ -74,7 +73,7 @@ $string['grademethod'] = 'Grade by';
 $string['grademethod_help'] = 'How the grade is worked out from the viewing.
 
 * **The share of the video watched**: watching half of the video gives half the grade. For videos that do not report playback (hosts other than YouTube and Vimeo), the time on the page as a share of the required time.
-* **Grade steps**: each step gives a share of the grade once a learner has watched for at least its number of minutes, and the highest step reached counts. For example: 5 minutes or more, 50% of the grade; 10 minutes or more, 100%. The minutes are the distinct minutes of the video played (watching a part again does not count twice); for videos that do not report playback, the time on the page.';
+* **Grade steps**: each step gives a share of the grade once a learner has watched for at least its number of minutes, and the highest step reached counts. For example: 5 minutes or more, 50% of the grade; 10 minutes or more, 100%. The minutes are the distinct minutes of the video played (watching a part again does not count twice), plus time on the page when the player could not report; for videos that do not report playback, the time on the page.';
 $string['grademethodproportional'] = 'The share of the video watched';
 $string['grademethodsteps'] = 'Grade steps (minutes watched)';
 $string['gradepointsonly'] = 'Use a point grade. The grade is the share of the video watched (or, for videos that do not report playback, the viewing time as a share of the required time), as points.';
@@ -92,11 +91,11 @@ $string['incomplete'] = 'Incomplete';
 $string['lastupdate'] = 'Last update';
 $string['minutesrange'] = 'Enter a whole number of minutes from 0 to {$a}.';
 $string['modulename'] = 'Tracked video';
-$string['modulename_help'] = 'A tracked video shows an embedded video (an iframe from a video provider) and records how long each learner spends on the activity page. For YouTube and Vimeo videos it also records which parts of the video each learner plays.
+$string['modulename_help'] = 'A tracked video shows an embedded video (an iframe from a video provider) and records each learner\'s viewing. For YouTube and Vimeo videos the player\'s reports of which parts play are the evidence of viewing, confirmed by the time on the page; when the player cannot report, the time on the page counts instead. For other hosts, the time on the page is the measure.
 
-The activity can be marked complete automatically once a learner has played a percentage of the video (YouTube and Vimeo), spent the required time on the page, or both, and can give a grade for the share of the video watched.
+The activity can be marked complete automatically once a learner has played a percentage of the video (YouTube and Vimeo), reached the required viewing time, or both, and can give a grade for the share of the video watched.
 
-By default, time on the page counts only while the page is showing on screen and, for YouTube and Vimeo videos, while the video plays; the site administrator can change this.';
+By default, time counts only while the page is showing on screen.';
 $string['modulenameplural'] = 'Tracked videos';
 $string['noplayer'] = 'This activity cannot show its video at the moment, so viewing time is not recorded.';
 $string['noplayerlearner'] = 'This recording is unavailable at the moment, so your viewing time is not being counted. Please tell your teacher.';
@@ -104,7 +103,9 @@ $string['noplayerteacher'] = 'The video cannot be shown: {$a} Learners\' viewing
 $string['notracking'] = 'Viewing time is recorded only for logged-in users.';
 $string['nottracked'] = 'Your time on this page is not recorded: only learners logged in as themselves have their viewing time recorded.';
 $string['overridden'] = '{$a} (overridden)';
-$string['pagetimeexplained'] = 'Viewing time (page time) is each learner\'s time on this activity page, added up over all their visits. Time can go unrecorded while a device sleeps, loses its connection or a browser pauses a background tab.';
+$string['pagefallback'] = 'Use time on the page when the player cannot report';
+$string['pagefallback_desc'] = 'For YouTube and Vimeo videos, viewing time and the share watched come from the player\'s reports of playback, and the time on the page only confirms them. When the player cannot report during a visit (for example, a browser extension or a network filter blocks it), the time with the page showing counts instead, toward viewing time and the share watched, and the viewing report notes it. While this is off, nothing is counted for such a visit.';
+$string['pagetimeexplained'] = 'Viewing time is added up over all of each learner\'s visits. Time can go unrecorded while a device sleeps, loses its connection or a browser pauses a background tab.';
 $string['playbackfeatures'] = 'YouTube and Vimeo features';
 $string['playbackfeatures_desc'] = 'Optional features for videos whose player reports playback (YouTube and Vimeo). Each can be switched off.';
 $string['pluginadministration'] = 'Tracked video administration';
@@ -114,13 +115,14 @@ $string['previewembed'] = 'Preview video';
 $string['privacy:metadata:progress'] = 'The time each user has spent on the activity page.';
 $string['privacy:metadata:progress:creditedto'] = 'The time up to which page time has been credited.';
 $string['privacy:metadata:progress:excessseconds'] = 'Playback reported beyond the time the page was open or past the end of the video, in seconds, which was not counted.';
+$string['privacy:metadata:progress:fallbackseconds'] = 'Seconds of time on the page counted because the video player could not report playback.';
 $string['privacy:metadata:progress:lastposition'] = 'Where in the video the user last was, in seconds, so the video can continue from there.';
 $string['privacy:metadata:progress:playedseconds'] = 'The playback counted, in seconds, repeats included.';
 $string['privacy:metadata:progress:timecreated'] = 'When the user first had page time credited.';
 $string['privacy:metadata:progress:timemodified'] = 'When page time was last credited.';
 $string['privacy:metadata:progress:timereached'] = 'When the user first met the required viewing time.';
 $string['privacy:metadata:progress:timewatched'] = 'When the user first watched the required percentage of the video.';
-$string['privacy:metadata:progress:totalseconds'] = 'The total time on the activity page, in seconds.';
+$string['privacy:metadata:progress:totalseconds'] = 'The viewing time credited, in seconds: time on the activity page, or for YouTube and Vimeo videos the time the video played.';
 $string['privacy:metadata:progress:userid'] = 'The user.';
 $string['privacy:metadata:progress:watchedmap'] = 'Which seconds of the video the user has played.';
 $string['privacy:metadata:progress:watchedseconds'] = 'How many seconds of the video the user has played, each counted once.';
@@ -137,7 +139,7 @@ $string['progresstext'] = 'Viewing time: {$a->minutes} of {$a->required} minutes
 $string['recording'] = 'Recording';
 $string['report'] = 'Viewing report';
 $string['requiredminutes'] = 'Required viewing time (minutes)';
-$string['requiredminutes_help'] = 'How many minutes a learner must spend on the activity page for the activity to count as complete. Leave empty to use the recording duration. It may be shorter than the recording.';
+$string['requiredminutes_help'] = 'How many minutes of viewing time a learner needs for the activity to count as complete: for YouTube and Vimeo videos the time the video plays, for other hosts the time on the page. Leave empty to use the recording duration. It may be shorter than the recording.';
 $string['requiredtime'] = 'Required time (minutes)';
 $string['requiredtimeneeded'] = 'Enter the required viewing time, or the recording duration.';
 $string['requirementmet'] = 'You have spent the required viewing time on this activity.';
@@ -165,10 +167,10 @@ $string['trackingnotice'] = 'This activity records how long you have this page o
 $string['trackingnoticeplayback'] = 'This activity records which parts of the video you play, and how long you have this page open, for activity completion and grading.';
 $string['userid'] = 'User ID';
 $string['videosettings'] = 'Video';
-$string['viewingtime'] = 'Viewing time (page time, minutes)';
+$string['viewingtime'] = 'Viewing time (minutes)';
 $string['watchedbar'] = 'Show watched parts in the viewing report';
 $string['watchedbar_desc'] = 'The viewing report shows, for each learner, a bar across the video\'s length with the parts they watched filled in, so skipped parts show as gaps.';
-$string['watchedexplained'] = 'Watched (%) is the share of the video each learner has played, each part counted once, as reported by the YouTube or Vimeo player. A jump forward is a seek and does not count; playback faster than twice normal speed, and playback reported beyond the time the page allows, is not counted.';
+$string['watchedexplained'] = 'Watched (%) is the share of the video each learner has played, each part counted once, as reported by the YouTube or Vimeo player, plus any time counted from the page because the player could not report (see Check). A jump forward is a seek and does not count; playback faster than twice normal speed, and playback reported beyond what the time on the page allows, is not counted.';
 $string['watchednone'] = 'Nothing watched yet';
 $string['watchedparts'] = 'Watched parts';
 $string['watchedpartslabel'] = 'Watched parts: {$a}';

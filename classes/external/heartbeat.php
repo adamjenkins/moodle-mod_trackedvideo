@@ -68,6 +68,12 @@ class heartbeat extends external_api {
                 VALUE_DEFAULT,
                 -1
             ),
+            'fallbackseconds' => new external_value(
+                PARAM_INT,
+                'Of those, seconds counted from the page because the player could not report playback',
+                VALUE_DEFAULT,
+                0
+            ),
         ]);
     }
 
@@ -81,6 +87,7 @@ class heartbeat extends external_api {
      * @param int $duration Video length reported by the player.
      * @param int $position The player's position.
      * @param int $activeseconds Seconds that counted since the previous heartbeat, -1 if not measured.
+     * @param int $fallbackseconds Of those, seconds counted from the page because the player could not report.
      * @return array
      */
     public static function execute(
@@ -90,7 +97,8 @@ class heartbeat extends external_api {
         array $ranges = [],
         int $duration = 0,
         int $position = -1,
-        int $activeseconds = -1
+        int $activeseconds = -1,
+        int $fallbackseconds = 0
     ): array {
         global $USER;
         $params = self::validate_parameters(
@@ -103,6 +111,7 @@ class heartbeat extends external_api {
                 'duration' => $duration,
                 'position' => $position,
                 'activeseconds' => $activeseconds,
+                'fallbackseconds' => $fallbackseconds,
             ]
         );
         [$trackedvideo, $cm] = access::require_trackable($params['cmid']);
@@ -115,7 +124,8 @@ class heartbeat extends external_api {
             $params['ranges'],
             max(0, $params['duration']),
             max(-1, $params['position']),
-            max(-1, $params['activeseconds'])
+            max(-1, $params['activeseconds']),
+            max(0, $params['fallbackseconds'])
         );
         return ['status' => $result['status']] + access::progress_for_return($result['progress']);
     }

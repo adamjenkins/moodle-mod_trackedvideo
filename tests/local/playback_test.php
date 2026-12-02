@@ -214,8 +214,60 @@ final class playback_test extends \advanced_testcase {
 
         $quiet = (object)['excessseconds' => 30, 'watchedseconds' => 25, 'totalseconds' => 10];
         $this->assertSame('', $table->col_check($quiet));
+        // Page time is no longer flagged by itself: only time counted in place of playback is.
         $silent = (object)['excessseconds' => 0, 'watchedseconds' => 0, 'totalseconds' => 600];
-        $this->assertSame(get_string('checknoplayback', 'mod_trackedvideo'), $table->col_check($silent));
+        $this->assertSame('', $table->col_check($silent));
+        $fallback = (object)['excessseconds' => 0, 'watchedseconds' => 0, 'fallbackseconds' => 270, 'totalseconds' => 270];
+        $this->assertSame(get_string('checkfallback', 'mod_trackedvideo', '4.5'), $table->col_check($fallback));
+    }
+
+    public function test_page_time_stands_in_when_the_player_cannot_report(): void {
+        [$tv, $cm] = $this->make_activity([
+            'durationminutes' => 10,
+            'requiredminutes' => 2,
+            'completion' => COMPLETION_TRACKING_AUTOMATIC,
+            'completionwatchpercent' => 50,
+            'grade' => 10,
+        ]);
+        $userid = (int)$this->student->id;
+        $session = tracker::start_session($tv, $userid);
+        // The player's script is blocked: every heartbeat's 15 counted seconds are fallback.
+        $result = [];
+        for ($seq = 1; $seq <= 20; $seq++) {
+            $this->clock->bump(15);
+            $result = tracker::heartbeat($tv, $cm, $userid, $session->token, $seq, [], 0, -1, 15, 15);
+        }
+        $progress = $result['progress'];
+        $this->assertSame(300, $progress->totalseconds);
+        $this->assertSame(0, $progress->watchedseconds);
+        $this->assertSame(300, $progress->fallbackseconds);
+        // Five minutes of a ten-minute video: half, from the fallback.
+        $this->assertSame(50, $progress->watchedpercent);
+        $this->assertTrue($progress->watchmet);
+        $this->assertSame(50, tracker::grade_percent($tv, $this->progress($tv)));
+
+        // The fallback cannot claim more than was counted.
+        $this->clock->bump(15);
+        $result = tracker::heartbeat($tv, $cm, $userid, $session->token, 21, [], 0, -1, 10, 40);
+        $this->assertSame(310, $result['progress']->fallbackseconds);
+        // A heartbeat with playback shows the player works: no fallback with it, and the played seconds add up.
+        $this->clock->bump(15);
+        $result = tracker::heartbeat($tv, $cm, $userid, $session->token, 22, [['start' => 0, 'end' => 15]], 0, -1, 15, 15);
+        $this->assertSame(310, $result['progress']->fallbackseconds);
+        $this->assertSame(15, $result['progress']->watchedseconds);
+        $this->assertSame(54, $result['progress']->watchedpercent);
+    }
+
+    public function test_without_the_fallback_time_the_player_could_not_report_counts_for_nothing(): void {
+        set_config('pagefallback', 0, 'mod_trackedvideo');
+        [$tv, $cm] = $this->make_activity(['durationminutes' => 10, 'requiredminutes' => 2]);
+        $userid = (int)$this->student->id;
+        $session = tracker::start_session($tv, $userid);
+        $this->clock->bump(15);
+        $result = tracker::heartbeat($tv, $cm, $userid, $session->token, 1, [], 0, -1, 15, 15);
+        $this->assertSame(0, $result['credited']);
+        $this->assertSame(0, $result['progress']->fallbackseconds);
+        $this->assertSame(0, $result['progress']->watchedpercent);
     }
 
     public function test_watch_rule_completes_and_the_grade_follows_the_share_watched(): void {

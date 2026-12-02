@@ -167,13 +167,14 @@ final class tracker_test extends \advanced_testcase {
     }
 
     public function test_the_counting_note_follows_the_settings(): void {
-        $this->assertSame('countnote_playingvisible', tracker::count_note(true));
-        $this->assertSame('countnote_pagevisible', tracker::count_note(false));
+        $fallback = ' ' . get_string('countnote_fallback', 'mod_trackedvideo');
+        $this->assertSame(get_string('countnote_playingvisible', 'mod_trackedvideo') . $fallback, tracker::count_note(true));
+        $this->assertSame(get_string('countnote_pagevisible', 'mod_trackedvideo'), tracker::count_note(false));
         set_config('countvisible', 0, 'mod_trackedvideo');
-        $this->assertSame('countnote_playing', tracker::count_note(true));
-        $this->assertSame('countnote_page', tracker::count_note(false));
-        set_config('countplaying', 0, 'mod_trackedvideo');
-        $this->assertSame('countnote_page', tracker::count_note(true));
+        $this->assertSame(get_string('countnote_playing', 'mod_trackedvideo') . $fallback, tracker::count_note(true));
+        $this->assertSame(get_string('countnote_page', 'mod_trackedvideo'), tracker::count_note(false));
+        set_config('pagefallback', 0, 'mod_trackedvideo');
+        $this->assertSame(get_string('countnote_playing', 'mod_trackedvideo'), tracker::count_note(true));
     }
 
     public function test_duplicate_and_replayed_heartbeats_credit_nothing(): void {

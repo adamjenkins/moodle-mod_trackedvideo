@@ -51,7 +51,7 @@ if ($tracked && \mod_trackedvideo\local\tracker::has_player($trackedvideo)) {
         \mod_trackedvideo\local\embed::parse((string)$trackedvideo->embedcode)['provider'],
         [
             'visibleonly' => playback::enabled(playback::FEATURE_COUNTVISIBLE),
-            'playingonly' => playback::enabled(playback::FEATURE_COUNTPLAYING),
+            'fallback' => playback::enabled(playback::FEATURE_PAGEFALLBACK),
         ],
     ]);
 }

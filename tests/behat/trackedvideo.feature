@@ -115,7 +115,7 @@ Feature: Show an embedded video, record time on the page and report it
     And I should see "Learners' viewing time is not being counted until the video can be shown again."
 
   @javascript
-  Scenario: With the play-only rule, time on the page does not count while the video is not playing
+  Scenario: For a YouTube video the player is the evidence: no time counts while the video is not playing
     Given the following "activities" exist:
       | activity     | name       | course | idnumber | requiredminutes | completion | completionrequiredtime |
       | trackedvideo | Short clip | C1     | tv2      | 1               | 2          | 1                      |
@@ -126,19 +126,25 @@ Feature: Show an embedded video, record time on the page and report it
     And I am on the "Short clip" "trackedvideo activity" page logged in as "teacher1"
     And I navigate to "Viewing report" in current page administration
     And I should see "Viewing time counts while the video plays and the page is showing on screen."
+    And I should see "If the player cannot report playback, time with the page showing counts instead."
+    And I should see "Watched (%) is the share of the video each learner has played"
+    And I should see "Watched (%)" in the "table.generaltable" "css_element"
+    And I should see "Check" in the "table.generaltable" "css_element"
+    And I should see "Watched parts" in the "table.generaltable" "css_element"
 
   @javascript
   Scenario: Page time accumulates to completion, survives a return visit and shows in the report
+    # A host whose player does not report playback: the time on the page is the measure.
     Given the following config values are set as admin:
-      | countplaying | 0 | mod_trackedvideo |
+      | allowedhosts | media.example.com | mod_trackedvideo |
     And the following "activities" exist:
-      | activity     | name       | course | idnumber | requiredminutes | completion | completionrequiredtime |
-      | trackedvideo | Short clip | C1     | tv2      | 1               | 2          | 1                      |
+      | activity     | name       | course | idnumber | requiredminutes | completion | completionrequiredtime | embedcode                                                                    |
+      | trackedvideo | Short clip | C1     | tv2      | 1               | 2          | 1                      | <iframe src="https://media.example.com/embed/1" title="Short clip"></iframe> |
     When I am on the "Short clip" "trackedvideo activity" page logged in as "student1"
     Then I should see "Viewing time: 0 of 1 minutes"
     And I should see "Incomplete" in the "[data-region='status']" "css_element"
-    And I should see "Watched: 0% of the video"
-    And I should see "This activity records which parts of the video you play, and how long you have this page open"
+    And I should not see "Watched:"
+    And I should see "This activity records how long you have this page open, for activity completion."
     And I should see "Viewing time counts while the page is showing on screen, whether the video is playing or not."
     And I wait "80" seconds
     And I should see "Viewing time: 1 of 1 minutes"
@@ -150,11 +156,8 @@ Feature: Show an embedded video, record time on the page and report it
     And I should see "Complete" in the "[data-region='status']" "css_element"
     And I am on the "Short clip" "trackedvideo activity" page logged in as "teacher1"
     And I navigate to "Viewing report" in current page administration
-    And I should see "Viewing time (page time) is each learner's time on this activity page"
-    And I should see "Watched (%) is the share of the video each learner has played"
-    And I should see "Watched (%)" in the "table.generaltable" "css_element"
-    And I should see "Check" in the "table.generaltable" "css_element"
-    And I should see "Watched parts" in the "table.generaltable" "css_element"
+    And I should see "Viewing time is added up over all of each learner's visits."
+    And I should not see "Watched (%)"
     And I should see "Sam Student"
     And I should see "Zoe Zero"
     And "Download" "button" should exist
@@ -178,9 +181,12 @@ Feature: Show an embedded video, record time on the page and report it
 
   @javascript
   Scenario: A teacher resets viewing time with the keyboard only
-    Given the following "activities" exist:
-      | activity     | name         | course | idnumber | requiredminutes | completion | completionrequiredtime |
-      | trackedvideo | Week 7 video | C1     | tv7      | 45              | 2          | 1                      |
+    # A host whose player does not report playback, so the page time counts without playing anything.
+    Given the following config values are set as admin:
+      | allowedhosts | media.example.com | mod_trackedvideo |
+    And the following "activities" exist:
+      | activity     | name         | course | idnumber | requiredminutes | completion | completionrequiredtime | embedcode                                                                |
+      | trackedvideo | Week 7 video | C1     | tv7      | 45              | 2          | 1                      | <iframe src="https://media.example.com/embed/7" title="Week 7"></iframe> |
     And I am on the "Week 7 video" "trackedvideo activity" page logged in as "student1"
     And I wait "20" seconds
     And I am on the "Week 7 video" "trackedvideo activity" page logged in as "teacher1"
@@ -206,7 +212,7 @@ Feature: Show an embedded video, record time on the page and report it
     And I should see "Continue where learners left off"
     And I should see "Show watched parts in the viewing report"
     And I should see "Count only while the page is showing"
-    And I should see "Count viewing time only while the video plays"
+    And I should see "Use time on the page when the player cannot report"
     And I set the field "Show watched parts in the viewing report" to "0"
     And I press "Save changes"
     And I should see "Changes saved"

@@ -1,18 +1,26 @@
 # Tracked video (mod_trackedvideo)
 
 A Moodle activity that shows an embedded video (the iframe from your video provider) and records
-how long each learner has the activity page open. For **YouTube and Vimeo** videos it also records
-which parts of the video each learner plays. The activity is marked complete automatically through
+each learner's viewing. For **YouTube and Vimeo** videos it records which parts of the video each
+learner plays; for other hosts, how long the activity page is open. The activity is marked complete automatically through
 Moodle's standard activity completion (a share of the video watched, the required time on the page,
 or both), so course completion, availability conditions and other plugins can use it, and it can
 give a grade for the share of the video watched or in steps for the minutes watched.
 
-**Two measures.** *Page time* counts while the page is open; it works for any host. By default it
-counts only while the page is showing on screen and, for YouTube and Vimeo, only while the video
-plays (two site settings). *Watched (%)* is the share of the video played, each second counted once; it
-needs a player that reports playback (YouTube, Vimeo). Page time also bounds what the player may
-report: playback reported beyond the time the page was open is not counted, and the viewing report
-notes it for the teacher to look at.
+**The player is the evidence; page time is the fallback and the check.** For YouTube and Vimeo, the
+player's reports of playback are the evidence of viewing: viewing time counts while the video plays,
+and *Watched (%)* is the share of the video played, each second counted once. *Page time*, the
+server's own clock while the page is open, does two other jobs:
+
+- **It corroborates the player.** Playback reported beyond what the time on the page allows, or past
+  the end of the video, is not counted, and the viewing report notes it for the teacher to look at.
+- **It is the fallback.** When the player cannot report during a visit (its script is blocked by an
+  extension or a network filter), the time with the page showing counts instead, toward viewing time
+  and the share watched, and the report notes how much came from the fallback. A site setting turns
+  the fallback off.
+
+For other hosts, whose players report nothing, page time is the measure. By default time counts only
+while the page is showing on screen (a site setting).
 
 ## For teachers
 
@@ -33,10 +41,11 @@ notes it for the teacher to look at.
   example: 5 minutes or more, 50%; 10 minutes or more, 100%); for other hosts the minutes are the
   time on the page. The Grade section is in the activity settings. Grade-based completion works as
   usual.
-- **Viewing report** (in the activity's menu): each learner's viewing time (page time), for YouTube and
+- **Viewing report** (in the activity's menu): each learner's viewing time, for YouTube and
   Vimeo the share watched and a **Check** note, the required time, completion status (with overrides)
-  and last update, including learners with no time yet. *Check* notes playback reported beyond the
-  time the page was open or past the end of the video, or a long time on the page with no playback reported. Both have ordinary
+  and last update, including learners with no time yet. *Check* notes playback reported beyond what
+  the time on the page allows or past the end of the video, and time counted from the page because the
+  player could not report (from one minute). Both have ordinary
   causes (an extension blocking the player's reports, a dropped connection); a note is a reason to
   look, not a conclusion.
   Filter by group and completion status; download as CSV. Teachers with the capability can reset
@@ -68,9 +77,9 @@ Applies to every host.
 
 **YouTube and Vimeo features** (same page), each on by default and each can be switched off:
 
-- *Count viewing time only while the video plays*: page time does not count while the video is paused,
-  stopped or finished. If the player cannot be read (for example, an extension blocks it), page time
-  counts as for other hosts.
+- *Use time on the page when the player cannot report*: when the player's script cannot be loaded during a
+  visit, the time with the page showing counts instead, toward viewing time and the share watched (noted in
+  Check). While off, nothing is counted for such a visit.
 
 - *Read the video length automatically*: the preview in the activity settings reports the video's length and
   fills an empty recording duration (a typed duration is never replaced).
@@ -92,7 +101,10 @@ Applies to every host.
   bit per second of the video, so replays count once. One heartbeat may credit at most twice the
   seconds since the previous heartbeat of that page (capped at 75, as page time is) plus 5; the rest
   is not credited and is added up as *excess*, shown in the report's Check column from one minute.
-- If the player library cannot load (blocked, offline), only page time is counted for that visit.
+- If the player library cannot load (blocked, offline), the time with the page showing is counted for
+  that visit as the fallback (unless switched off): stored apart as `fallbackseconds`, added to the
+  played seconds for the share watched, completion and the grade, and noted in Check. A heartbeat that
+  reports playback cannot also claim the fallback.
 - The share watched is measured against the teacher's recording duration, or the player's exact
   length when it is within a minute of it; a learner's browser cannot set the length on its own.
 
@@ -100,17 +112,17 @@ Applies to every host.
 
 - The page starts a session and sends a heartbeat every 15 seconds. The server credits the time
   since the previous heartbeat, using its own clock. The page also says how many of those seconds
-  counted by the site's rules (showing on screen, video playing); the server credits no more than that,
-  and never more than its own clock allows.
+  counted (showing on screen; for YouTube and Vimeo, the video playing, or the fallback) and how many
+  of them were fallback; the server credits no more than that, and never more than its own clock allows.
 - A gap is credited for at most 75 seconds (15 s cadence plus 60 s tolerance, because browsers
   throttle timers in hidden tabs to about one a minute). Time while a device sleeps, the network is
   down or a browser stops a background tab is not recorded beyond that bound.
 - Two tabs or devices open at once credit wall-clock time once; retried or replayed heartbeats
   credit nothing. A last heartbeat is attempted when the page closes but is not relied on.
 - Leaving the page ends the visit; coming back continues from the stored total.
-- **The two counting rules are measured by the page** (whether it is showing, whether the player says it is
-  playing). They can only lower what the server credits: a browser that ignores them is credited no more than
-  the server's own clock allows, as without the rules.
+- **Whether the page is showing and whether the video plays are measured by the page.** They can only lower
+  what the server credits: a browser that ignores them is credited no more than the server's own clock
+  allows. A browser claiming the fallback gets page time, and the report shows it as such.
 - **No video, no time.** When the page cannot show the video (its host was removed from the allowed list, or
   the embed code is invalid), no time is counted: the page sends no heartbeat and the server refuses to credit
   any. Learners see that the recording is unavailable and their time is not being counted; teachers who can
@@ -121,8 +133,9 @@ Applies to every host.
 
 - `\mod_trackedvideo\api::get_progress(int $cmid, int $userid): ?stdClass` returns `totalseconds`,
   `requiredseconds`, `met`, `timereached` and `lastupdate` (null if the cm is not a tracked video), and the
-  playback fields `tracksplayback`, `watchedseconds`, `watchedpercent`, `watchmet`, `timewatched`,
-  `playedseconds`, `excessseconds`, `lastposition` and `complete` (every completion rule that is on is met).
+  playback fields `tracksplayback`, `watchedseconds`, `fallbackseconds`, `watchedpercent` (played and
+  fallback seconds as a share of the video), `watchmet`, `timewatched`, `playedseconds`, `excessseconds`,
+  `lastposition` and `complete` (every completion rule that is on is met).
 - `\mod_trackedvideo\event\viewing_requirement_met` fires once per learner when the requirement is
   first met (`relateduserid`, `other.totalseconds`, `other.requiredseconds`), followed by core's
   `course_module_completion_updated` when the completion rule is in use.

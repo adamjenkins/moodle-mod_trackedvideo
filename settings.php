@@ -44,9 +44,9 @@ if ($ADMIN->fulltree) {
         new lang_string('playbackfeatures_desc', 'mod_trackedvideo')
     ));
     $settings->add(new admin_setting_configcheckbox(
-        'mod_trackedvideo/countplaying',
-        new lang_string('countplaying', 'mod_trackedvideo'),
-        new lang_string('countplaying_desc', 'mod_trackedvideo'),
+        'mod_trackedvideo/pagefallback',
+        new lang_string('pagefallback', 'mod_trackedvideo'),
+        new lang_string('pagefallback_desc', 'mod_trackedvideo'),
         1
     ));
     $settings->add(new admin_setting_configcheckbox(

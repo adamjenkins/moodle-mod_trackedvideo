@@ -27,12 +27,16 @@ use mod_trackedvideo\event\viewing_requirement_met;
  * ("creditedto"), and now minus MAX_CREDIT_SECONDS. So a gap is never credited for more than
  * MAX_CREDIT_SECONDS, and two tabs open together credit wall-clock time once. All times are the
  * server's; the client sends its token and a sequence number, and a sequence number at or below
- * the last accepted one credits nothing (retries and replays). The client may also say how many of the
- * seconds since its previous heartbeat counted by the site's rules (FEATURE_COUNTVISIBLE,
- * FEATURE_COUNTPLAYING); that can only lower what is credited.
+ * the last accepted one credits nothing (retries and replays). The client also says how many of the
+ * seconds since its previous heartbeat counted (FEATURE_COUNTVISIBLE; for YouTube and Vimeo, while the video
+ * played); that can only lower what is credited.
  *
- * When the video is a YouTube or Vimeo player, the heartbeat also carries the ranges of the video played
- * since the previous one; playback::apply() credits them within what the time on the page allows.
+ * For a YouTube or Vimeo video the player's reports are the evidence of viewing: the heartbeat carries the ranges
+ * of the video played since the previous one, and viewing time counts while the video plays. The page time is the
+ * server's own clock and corroborates them: playback::apply() credits playback only within what the time on the
+ * page allows, and the rest is noted as excess. When the player cannot report during a visit (its script is
+ * blocked, say), the page time with the page showing counts instead (FEATURE_PAGEFALLBACK): it is kept apart as
+ * fallbackseconds and counts toward the share watched as well.
  *
  * @package    mod_trackedvideo
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -190,9 +194,11 @@ class tracker {
      * @param int $duration Video length reported by the player, in seconds; 0 if not known.
      * @param int $position The player's position in seconds, -1 if not known; stored for resuming only while
      *     resuming is enabled (playback::FEATURE_RESUME).
-     * @param int $activeseconds Seconds since the page's previous heartbeat that counted by the site's rules (the
-     *     page was showing, the video was playing: FEATURE_COUNTVISIBLE, FEATURE_COUNTPLAYING), -1 if the page
+     * @param int $activeseconds Seconds since the page's previous heartbeat that counted (the page was showing,
+     *     FEATURE_COUNTVISIBLE; for YouTube and Vimeo the video was playing, or the fallback applied), -1 if the page
      *     does not say. It can only lower what is credited, never raise it.
+     * @param int $fallbackseconds Of those, the seconds counted from the page because the player could not report
+     *     playback (YouTube and Vimeo only; ignored for other hosts and while FEATURE_PAGEFALLBACK is off).
      * @return array{status: string, credited: int, progress: \stdClass}
      */
     public static function heartbeat(
@@ -204,7 +210,8 @@ class tracker {
         array $ranges = [],
         int $duration = 0,
         int $position = -1,
-        int $activeseconds = -1
+        int $activeseconds = -1,
+        int $fallbackseconds = 0
     ): array {
         global $DB;
         $session = $DB->get_record('trackedvideo_session', ['token' => $token]);
@@ -263,6 +270,7 @@ class tracker {
                     'watchedseconds' => 0,
                     'playedseconds' => 0,
                     'excessseconds' => 0,
+                    'fallbackseconds' => 0,
                     'timewatched' => null,
                     'lastposition' => 0,
                     'timecreated' => $now,
@@ -282,6 +290,16 @@ class tracker {
                 $credited = min($credited, $activeseconds);
                 $elapsed = min($elapsed, $activeseconds);
             }
+            $fallback = 0;
+            // A heartbeat that reports playback shows the player works: it cannot also claim the fallback.
+            if ($tracksplayback && $fallbackseconds > 0 && !$ranges) {
+                $fallback = min($credited, $fallbackseconds);
+                if (!playback::enabled(playback::FEATURE_PAGEFALLBACK)) {
+                    // No fallback on this site: time the player could not report is not credited.
+                    $credited -= $fallback;
+                    $fallback = 0;
+                }
+            }
 
             $DB->update_record('trackedvideo_session', (object)[
                 'id' => $session->id,
@@ -290,6 +308,7 @@ class tracker {
             ]);
 
             $progress->totalseconds = (int)$progress->totalseconds + $credited;
+            $progress->fallbackseconds = (int)($progress->fallbackseconds ?? 0) + $fallback;
             // Up to where this heartbeat credited: time this page did not count stays open for another page.
             $progress->creditedto = max((int)$progress->creditedto, $from + $credited);
             if ($credited > 0) {
@@ -321,7 +340,8 @@ class tracker {
             if ($tracksplayback && $position >= 0 && playback::enabled(playback::FEATURE_RESUME)) {
                 $progress->lastposition = min($position, max(playback::limit($trackedvideo), 0));
             }
-            if (empty($progress->timewatched) && self::meets_watch((int)$progress->watchedseconds, $trackedvideo)) {
+            $evidence = self::evidence_seconds($progress, $trackedvideo);
+            if (empty($progress->timewatched) && self::meets_watch($evidence, $trackedvideo)) {
                 $progress->timewatched = $now;
                 $justwatched = true;
             }
@@ -358,15 +378,18 @@ class tracker {
     }
 
     /**
-     * The sentence saying when viewing time counts, by the site's settings, as a string identifier.
+     * The sentences saying when viewing time counts, by the kind of video and the site's settings.
      *
      * @param bool $tracksplayback Whether the video reports playback (YouTube, Vimeo).
-     * @return string countnote_page, countnote_pagevisible, countnote_playing or countnote_playingvisible.
+     * @return string
      */
     public static function count_note(bool $tracksplayback): string {
-        $playing = $tracksplayback && playback::enabled(playback::FEATURE_COUNTPLAYING);
-        $visible = playback::enabled(playback::FEATURE_COUNTVISIBLE);
-        return 'countnote_' . ($playing ? 'playing' : 'page') . ($visible ? 'visible' : '');
+        $visible = playback::enabled(playback::FEATURE_COUNTVISIBLE) ? 'visible' : '';
+        $note = get_string('countnote_' . ($tracksplayback ? 'playing' : 'page') . $visible, 'mod_trackedvideo');
+        if ($tracksplayback && playback::enabled(playback::FEATURE_PAGEFALLBACK)) {
+            $note .= ' ' . get_string('countnote_fallback', 'mod_trackedvideo');
+        }
+        return $note;
     }
 
     /**
@@ -387,6 +410,24 @@ class tracker {
         }
         $DB->set_field('trackedvideo', 'playerseconds', $duration, ['id' => $trackedvideo->id, 'playerseconds' => 0]);
         $trackedvideo->playerseconds = $duration;
+    }
+
+    /**
+     * The evidence of viewing a YouTube or Vimeo video, in seconds: the distinct seconds played, plus the page time
+     * counted when the player could not report (the fallback), at most the video's length. Used for YouTube and
+     * Vimeo videos only; other hosts are measured by page time.
+     *
+     * @param \stdClass|null $progress Progress record (watchedseconds, fallbackseconds).
+     * @param \stdClass $trackedvideo Instance record.
+     * @return int
+     */
+    public static function evidence_seconds(?\stdClass $progress, \stdClass $trackedvideo): int {
+        if (!$progress) {
+            return 0;
+        }
+        $seconds = (int)($progress->watchedseconds ?? 0) + (int)($progress->fallbackseconds ?? 0);
+        $length = playback::length($trackedvideo);
+        return $length > 0 ? min($seconds, $length) : $seconds;
     }
 
     /**
@@ -416,11 +457,11 @@ class tracker {
         }
         $tracksplayback = $tracksplayback ?? playback::tracks_playback($trackedvideo);
         if ((int)($trackedvideo->grademethod ?? 0) === gradesteps::METHOD_STEPS) {
-            $seconds = $tracksplayback ? (int)$progress->watchedseconds : (int)$progress->totalseconds;
+            $seconds = $tracksplayback ? self::evidence_seconds($progress, $trackedvideo) : (int)$progress->totalseconds;
             return gradesteps::percent(gradesteps::decode($trackedvideo->gradesteps ?? null), $seconds);
         }
         if ($tracksplayback) {
-            return playback::percent((int)$progress->watchedseconds, playback::length($trackedvideo));
+            return playback::percent(self::evidence_seconds($progress, $trackedvideo), playback::length($trackedvideo));
         }
         $required = (int)$trackedvideo->requiredseconds;
         return $required > 0 ? min(100, intdiv((int)$progress->totalseconds * 100, $required)) : 0;
@@ -476,9 +517,11 @@ class tracker {
         $total = $progress ? (int)$progress->totalseconds : 0;
         $reached = ($progress && !empty($progress->timereached)) ? (int)$progress->timereached : null;
         $watched = $progress ? (int)($progress->watchedseconds ?? 0) : 0;
+        $fallback = $progress ? (int)($progress->fallbackseconds ?? 0) : 0;
+        $evidence = self::evidence_seconds($progress, $trackedvideo);
         $watchedat = ($progress && !empty($progress->timewatched)) ? (int)$progress->timewatched : null;
         $met = $reached !== null || self::meets($total, $trackedvideo);
-        $watchmet = $watchedat !== null || self::meets_watch($watched, $trackedvideo);
+        $watchmet = $watchedat !== null || self::meets_watch($evidence, $trackedvideo);
         $tracksplayback = playback::tracks_playback($trackedvideo);
         $lastupdate = ($progress && ($total > 0 || $watched > 0)) ? (int)$progress->timemodified : null;
         return (object)[
@@ -489,7 +532,8 @@ class tracker {
             'lastupdate' => $lastupdate,
             'tracksplayback' => $tracksplayback,
             'watchedseconds' => $watched,
-            'watchedpercent' => playback::percent($watched, playback::length($trackedvideo)),
+            'fallbackseconds' => $fallback,
+            'watchedpercent' => playback::percent($evidence, playback::length($trackedvideo)),
             'watchmet' => $watchmet,
             'timewatched' => $watchedat,
             'playedseconds' => $progress ? (int)($progress->playedseconds ?? 0) : 0,
@@ -546,14 +590,14 @@ class tracker {
             // A new duration or a lower percentage: watched seconds are counted again against the length.
             $rows = $DB->get_records_select(
                 'trackedvideo_progress',
-                'trackedvideoid = :tvid AND timewatched IS NULL AND watchedseconds > 0',
+                'trackedvideoid = :tvid AND timewatched IS NULL AND (watchedseconds > 0 OR fallbackseconds > 0)',
                 ['tvid' => $trackedvideo->id]
             );
             $length = playback::length($trackedvideo);
             foreach ($rows as $row) {
-                $watched = playback::count((string)$row->watchedmap, $length);
-                $DB->set_field('trackedvideo_progress', 'watchedseconds', $watched, ['id' => $row->id]);
-                if (self::meets_watch($watched, $trackedvideo)) {
+                $row->watchedseconds = playback::count((string)$row->watchedmap, $length);
+                $DB->set_field('trackedvideo_progress', 'watchedseconds', $row->watchedseconds, ['id' => $row->id]);
+                if (self::meets_watch(self::evidence_seconds($row, $trackedvideo), $trackedvideo)) {
                     $DB->set_field('trackedvideo_progress', 'timewatched', $now, ['id' => $row->id]);
                     $marked[(int)$row->userid] = true;
                 }

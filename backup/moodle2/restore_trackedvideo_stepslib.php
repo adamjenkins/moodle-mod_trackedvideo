@@ -117,6 +117,7 @@ class restore_trackedvideo_activity_structure_step extends restore_activity_stru
             'watchedseconds' => \mod_trackedvideo\local\playback::count((string)$map, $length),
             'playedseconds' => max(0, (int)($data->playedseconds ?? 0)),
             'excessseconds' => max(0, (int)($data->excessseconds ?? 0)),
+            'fallbackseconds' => min($limit, max(0, (int)($data->fallbackseconds ?? 0))),
             'timewatched' => empty($data->timewatched) ? null : (int)$data->timewatched,
             'lastposition' => min($limit, max(0, (int)($data->lastposition ?? 0))),
             'timecreated' => (int)($data->timecreated ?? time()),

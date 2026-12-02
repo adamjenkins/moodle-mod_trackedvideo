@@ -20,9 +20,11 @@
  * YouTube or Vimeo player, each heartbeat also carries the ranges of the video played since the previous one
  * (mod_trackedvideo/playback), and the server credits them within what the time on the page allows.
  *
- * The page also measures how many seconds since its previous heartbeat counted by the site's rules (only while
- * the page is showing; for YouTube and Vimeo only while the video plays) and sends that. The server credits no
- * more than it, nor more than its own clock allows.
+ * The page also measures how many seconds since its previous heartbeat counted, and sends that. For a YouTube or
+ * Vimeo video the player is the evidence: time counts while the video plays. If the player cannot be read (its
+ * script is blocked, say), the page falls back to counting the time it is open, sends those seconds as fallback,
+ * and the server notes them. With the site's rule, nothing counts while the page is hidden. The server credits no
+ * more than the page says, nor more than its own clock allows; that clock also bounds the playback reported.
  *
  * @module     mod_trackedvideo/tracker
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -53,14 +55,21 @@ let shownminutes = null;
 let shownpercent = null;
 /** @type {?Object} Playback recorder, null when the video does not report playback. */
 let recorder = null;
-/** @type {{visibleonly: boolean, playingonly: boolean}} The site's counting rules. */
-let rules = {visibleonly: false, playingonly: false};
+/** @type {{visibleonly: boolean, fallback: boolean}} The site's counting rules. */
+let rules = {visibleonly: false, fallback: true};
+/**
+ * @type {string} The player: 'none' (the host does not report playback), 'loading', 'ready', or 'failed' (it
+ *     cannot be read: the page time is the fallback).
+ */
+let player = 'none';
 /** @type {number} Milliseconds that counted since the last heartbeat was sent. */
 let activems = 0;
+/** @type {number} Of those, milliseconds counted from the page because the player could not be read. */
+let fallbackms = 0;
 /** @type {number} Time of the last sample. */
 let sampledat = Date.now();
-/** @type {boolean} Whether the page was counting at the last sample. */
-let counting = false;
+/** @type {string} What the page was counting at the last sample: '' (nothing), 'evidence' or 'fallback'. */
+let counting = '';
 
 /** @type {number} Milliseconds between samples of whether the page is counting. */
 const SAMPLE_MS = 1000;
@@ -83,43 +92,66 @@ const call = (methodname, args) => Promise.race([
 ]);
 
 /**
- * Whether time counts now, by the site's rules. Without a readable player, the video's state is unknown and
- * time on the page counts.
+ * What counts now: 'evidence' (the page time of a host without playback reports, or a YouTube or Vimeo video
+ * playing), 'fallback' (the player cannot be read, so the page time stands in) or '' (nothing).
  *
- * @returns {boolean}
+ * @returns {string}
  */
 const countsNow = () => {
     if (rules.visibleonly && document.hidden) {
-        return false;
+        return '';
     }
-    if (rules.playingonly && recorder) {
-        return recorder.playing();
+    switch (player) {
+        case 'ready':
+            return recorder.playing() ? 'evidence' : '';
+        case 'failed':
+            return rules.fallback ? 'fallback' : '';
+        case 'loading':
+            // The player's script is still loading: nothing is known yet.
+            return '';
+        default:
+            return 'evidence';
     }
-    return true;
 };
 
 /**
- * Add the time since the last sample if the page was counting through it, then note whether it counts now.
+ * Add the time since the last sample if the page was counting through it, then note what it counts now.
  */
 const sample = () => {
     const now = Date.now();
+    const elapsed = Math.max(0, now - sampledat);
     if (counting) {
-        activems += Math.max(0, now - sampledat);
+        activems += elapsed;
+    }
+    if (counting === 'fallback') {
+        fallbackms += elapsed;
     }
     sampledat = now;
     counting = countsNow();
 };
 
 /**
- * Take the whole seconds that counted, keeping the remainder for the next heartbeat.
+ * Take the whole seconds that counted, and of those the fallback seconds, keeping the remainders.
  *
- * @returns {number}
+ * @returns {{activeseconds: number, fallbackseconds: number}}
  */
-const takeActive = () => {
+const takeCounted = () => {
     sample();
-    const seconds = Math.floor(activems / 1000);
-    activems -= seconds * 1000;
-    return seconds;
+    const activeseconds = Math.floor(activems / 1000);
+    const fallbackseconds = Math.min(activeseconds, Math.floor(fallbackms / 1000));
+    activems -= activeseconds * 1000;
+    fallbackms = Math.max(0, fallbackms - fallbackseconds * 1000);
+    return {activeseconds, fallbackseconds};
+};
+
+/**
+ * Put back counted seconds that could not be sent.
+ *
+ * @param {{activeseconds: number, fallbackseconds: number}} counted
+ */
+const restoreCounted = (counted) => {
+    activems += counted.activeseconds * 1000;
+    fallbackms += counted.fallbackseconds * 1000;
 };
 
 /**
@@ -190,25 +222,25 @@ const beat = async() => {
         }
         seq += 1;
         const ranges = recorder ? recorder.take() : [];
-        const activeseconds = takeActive();
+        const counted = takeCounted();
         let result;
         try {
             result = await call('mod_trackedvideo_heartbeat', {
-                cmid, token, seq, ranges, duration: playerDuration(), position: playerPosition(), activeseconds,
+                cmid, token, seq, ranges, duration: playerDuration(), position: playerPosition(), ...counted,
             });
         } catch (e) {
             // Not sent (or the answer was lost): send the ranges and the counted time again with the next heartbeat.
             if (recorder) {
                 recorder.restore(ranges);
             }
-            activems += activeseconds * 1000;
+            restoreCounted(counted);
             throw e;
         }
         if (result.status === 'busy') {
             if (recorder) {
                 recorder.restore(ranges);
             }
-            activems += activeseconds * 1000;
+            restoreCounted(counted);
         }
         if (result.status === 'restart') {
             // Playback and counted time from the ended session are not carried into a new one.
@@ -216,6 +248,7 @@ const beat = async() => {
                 recorder.discard();
             }
             activems = 0;
+            fallbackms = 0;
             token = null;
             await start();
             return;
@@ -258,7 +291,7 @@ const farewell = () => {
         '&info=mod_trackedvideo_heartbeat';
     const ranges = recorder ? recorder.take() : [];
     const args = {
-        cmid, token, seq, ranges, duration: playerDuration(), position: playerPosition(), activeseconds: takeActive(),
+        cmid, token, seq, ranges, duration: playerDuration(), position: playerPosition(), ...takeCounted(),
     };
     const body = JSON.stringify([{index: 0, methodname: 'mod_trackedvideo_heartbeat', args}]);
     navigator.sendBeacon(url, new Blob([body], {type: 'application/json'}));
@@ -271,27 +304,35 @@ const farewell = () => {
  * @param {number} coursemoduleid Course module id.
  * @param {number} intervalseconds Seconds between heartbeats.
  * @param {string} provider Player API to read playback from: 'youtube', 'vimeo', or '' for none.
- * @param {{visibleonly: boolean, playingonly: boolean}} countrules The site's rules: count only while the page is
- *     showing; for YouTube and Vimeo, count only while the video plays.
+ * @param {{visibleonly: boolean, fallback: boolean}} countrules The site's rules: count only while the page is
+ *     showing; for YouTube and Vimeo, fall back to the page time when the player cannot be read.
  */
 export const init = (coursemoduleid, intervalseconds, provider, countrules) => {
     cmid = coursemoduleid;
     intervalms = Math.max(5, intervalseconds) * 1000;
     rules = {
         visibleonly: !!(countrules && countrules.visibleonly),
-        playingonly: !!(countrules && countrules.playingonly),
+        fallback: !countrules || countrules.fallback !== false,
     };
+    const iframe = document.querySelector('[data-region="mod-trackedvideo"] iframe[data-region="player"]');
+    if (provider && iframe) {
+        // If the player API cannot be loaded (blocked, offline), the time on the page is the fallback.
+        player = 'loading';
+        watch(iframe, provider, rules.visibleonly).then((r) => {
+            recorder = r;
+            sample();
+            player = r ? 'ready' : 'failed';
+            counting = countsNow();
+            return r;
+        }).catch(() => {
+            sample();
+            player = 'failed';
+            counting = countsNow();
+        });
+    }
     sample();
     window.setInterval(sample, SAMPLE_MS);
     document.addEventListener('visibilitychange', sample);
-    const iframe = document.querySelector('[data-region="mod-trackedvideo"] iframe[data-region="player"]');
-    if (provider && iframe) {
-        // If the player API cannot be loaded (blocked, offline), only the time on the page is counted.
-        watch(iframe, provider, rules.visibleonly).then((r) => {
-            recorder = r;
-            return r;
-        }).catch(() => null);
-    }
     const run = async() => {
         await start();
         if (timer === null) {

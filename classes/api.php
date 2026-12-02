@@ -40,9 +40,11 @@ class api {
      *     totalseconds (int), requiredseconds (int), met (bool), timereached (int|null: when the requirement
      *     was first met), lastupdate (int|null: the last credited update), and the playback fields
      *     tracksplayback (bool: the video is a YouTube or Vimeo player), watchedseconds (int: distinct seconds
-     *     played), watchedpercent (int), watchmet (bool), timewatched (int|null), playedseconds (int: playback
-     *     credited, repeats included), excessseconds (int: playback reported beyond the time on the page, not
-     *     credited) and complete (bool: every completion rule that is on is met).
+     *     played), fallbackseconds (int: page time counted because the player could not report playback),
+     *     watchedpercent (int: watched and fallback seconds as a share of the video), watchmet (bool), timewatched
+     *     (int|null), playedseconds (int: playback credited, repeats included), excessseconds (int: playback
+     *     reported beyond the time on the page, not credited), lastposition (int) and complete (bool: every
+     *     completion rule that is on is met).
      */
     public static function get_progress(int $cmid, int $userid): ?\stdClass {
         global $DB;

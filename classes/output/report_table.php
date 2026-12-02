@@ -141,6 +141,7 @@ class report_table extends \core_table\sql_table {
         $namefields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
         $fields = "u.id, u.id AS userid, {$namefields}, COALESCE(p.totalseconds, 0) AS totalseconds,
                    COALESCE(p.watchedseconds, 0) AS watchedseconds, COALESCE(p.excessseconds, 0) AS excessseconds,
+                   COALESCE(p.fallbackseconds, 0) AS fallbackseconds,
                    p.watchedmap,
                    p.timereached, p.timemodified AS lastupdate, cmc.completionstate, cmc.overrideby";
         $from = "{user} u
@@ -275,7 +276,8 @@ class report_table extends \core_table\sql_table {
      */
     public function col_watchedseconds($row) {
         $length = \mod_trackedvideo\local\playback::length($this->trackedvideo);
-        return (string)\mod_trackedvideo\local\playback::percent((int)$row->watchedseconds, $length);
+        $evidence = \mod_trackedvideo\local\tracker::evidence_seconds($row, $this->trackedvideo);
+        return (string)\mod_trackedvideo\local\playback::percent($evidence, $length);
     }
 
     /**
@@ -308,8 +310,9 @@ class report_table extends \core_table\sql_table {
     }
 
     /**
-     * What the teacher may want to look at: playback reported beyond the time the page was open, or a long time
-     * on the page with no playback reported. Neither is proof of anything; both have ordinary causes.
+     * What the teacher may want to look at: playback reported beyond what the time on the page allows, and time
+     * counted from the page because the player could not report playback (the fallback). Neither is proof of
+     * anything; both have ordinary causes.
      *
      * @param \stdClass $row
      * @return string
@@ -319,11 +322,9 @@ class report_table extends \core_table\sql_table {
         if ((int)$row->excessseconds >= \mod_trackedvideo\local\playback::FLAG_EXCESS_SECONDS) {
             $notes[] = get_string('checkexcess', 'mod_trackedvideo', self::minutes((int)$row->excessseconds));
         }
-        if (
-            (int)$row->watchedseconds === 0
-            && (int)$row->totalseconds >= \mod_trackedvideo\local\playback::FLAG_NOPLAYBACK_SECONDS
-        ) {
-            $notes[] = get_string('checknoplayback', 'mod_trackedvideo');
+        $fallback = (int)($row->fallbackseconds ?? 0);
+        if ($fallback >= \mod_trackedvideo\local\playback::FLAG_FALLBACK_SECONDS) {
+            $notes[] = get_string('checkfallback', 'mod_trackedvideo', self::minutes($fallback));
         }
         if ($this->is_downloading()) {
             return implode(' ', $notes);

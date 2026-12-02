@@ -99,5 +99,17 @@ function xmldb_trackedvideo_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120200, 'trackedvideo');
     }
 
+    if ($oldversion < 2026120202) {
+        // Page time is the fallback when the player cannot report playback: kept apart from playback.
+        $table = new xmldb_table('trackedvideo_progress');
+        $field = new xmldb_field('fallbackseconds', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'excessseconds');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        // The play-only switch is gone: YouTube and Vimeo always count while the video plays.
+        unset_config('countplaying', 'mod_trackedvideo');
+        upgrade_mod_savepoint(true, 2026120202, 'trackedvideo');
+    }
+
     return true;
 }

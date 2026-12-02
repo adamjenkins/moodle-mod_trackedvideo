@@ -45,13 +45,14 @@ class custom_completion extends activity_custom_completion {
         $progress = $DB->get_record(
             'trackedvideo_progress',
             ['trackedvideoid' => $this->cm->instance, 'userid' => $this->userid],
-            'totalseconds, timereached, watchedseconds, timewatched'
+            'totalseconds, timereached, watchedseconds, fallbackseconds, timewatched'
         );
         if (!$progress) {
             return COMPLETION_INCOMPLETE;
         }
         if ($rule === 'completionwatchpercent') {
-            $met = !empty($progress->timewatched) || tracker::meets_watch((int)$progress->watchedseconds, $trackedvideo);
+            $met = !empty($progress->timewatched)
+                || tracker::meets_watch(tracker::evidence_seconds($progress, $trackedvideo), $trackedvideo);
         } else {
             $met = !empty($progress->timereached) || tracker::meets((int)$progress->totalseconds, $trackedvideo);
         }

@@ -1,9 +1,13 @@
-# Tracked video, unreleased (2026120201)
+# Tracked video, unreleased (2026120202)
 
 - Viewing time and playback count only while the page is showing on screen (not in a background tab,
   a minimised window or on a locked screen). Site setting, on by default.
-- For YouTube and Vimeo, viewing time counts only while the video plays. Site setting, on by default.
-  The page and the viewing report say which rule applies.
+- For YouTube and Vimeo the player's reports are the evidence of viewing: viewing time counts while the
+  video plays. Page time corroborates them (playback beyond what it allows is not counted) and is the
+  fallback: when the player cannot report during a visit, the time with the page showing counts toward
+  viewing time and the share watched, kept apart and noted in the report's Check column. Site setting
+  "Use time on the page when the player cannot report", on by default. The page and the viewing report
+  say how time counts.
 - Playback is measured at the player's own speed instead of a flat 2x allowance, so short seeks
   forward no longer count as played; the second after a pause is no longer lost.
 - The completion requirement reads "Reach N minutes of viewing time" (was "Spend N minutes on the page").
