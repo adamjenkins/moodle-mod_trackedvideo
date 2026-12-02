@@ -49,9 +49,15 @@ final class output_test extends \advanced_testcase {
         $html = $PAGE->get_renderer('core')->render(new view_page($tv, $cm, true));
         $this->assertStringContainsString('Viewing time: 10 of 45 minutes', $html);
         $this->assertStringContainsString('Incomplete', $html);
-        $this->assertStringContainsString('<iframe src="https://www.youtube-nocookie.com/embed/abc123"', $html);
+        // A YouTube player asks for its player API, for the page's origin, so the page can read playback.
+        $this->assertStringContainsString(
+            'data-provider="youtube" src="https://www.youtube-nocookie.com/embed/abc123?enablejsapi=1&amp;origin=',
+            $html
+        );
         $this->assertStringContainsString('title="Lecture recording"', $html);
-        $this->assertStringContainsString(get_string('trackingnotice', 'mod_trackedvideo'), $html);
+        $this->assertStringContainsString('Watched: 0% of the video', $html);
+        $this->assertStringContainsString(get_string('trackingnoticeplayback', 'mod_trackedvideo'), $html);
+        $this->assertStringNotContainsString(get_string('trackingnotice', 'mod_trackedvideo'), $html);
         $this->assertStringNotContainsString('[[', $html);
 
         $preview = $PAGE->get_renderer('core')->render_from_template('mod_trackedvideo/preview', [
@@ -83,7 +89,7 @@ final class output_test extends \advanced_testcase {
         $html = $PAGE->get_renderer('core')->render(new view_page($tv, $cm, true));
         $this->assertStringNotContainsString('data-region="announce"', $html);
         $this->assertStringNotContainsString('Viewing time', $html);
-        $this->assertStringContainsString(get_string('trackingnotice', 'mod_trackedvideo'), $html);
+        $this->assertStringContainsString(get_string('trackingnoticeplayback', 'mod_trackedvideo'), $html);
     }
 
     public function test_no_video_messages(): void {

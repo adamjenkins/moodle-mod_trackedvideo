@@ -65,6 +65,9 @@ class access {
             'totalseconds' => $progress->totalseconds,
             'requiredseconds' => $progress->requiredseconds,
             'met' => $progress->met,
+            'tracksplayback' => $progress->tracksplayback,
+            'watchedpercent' => $progress->watchedpercent,
+            'complete' => $progress->complete,
         ];
     }
 
@@ -77,7 +80,10 @@ class access {
         return [
             'totalseconds' => new external_value(PARAM_INT, 'Credited seconds on the activity page'),
             'requiredseconds' => new external_value(PARAM_INT, 'Required seconds'),
-            'met' => new external_value(PARAM_BOOL, 'Whether the requirement has been met'),
+            'met' => new external_value(PARAM_BOOL, 'Whether the required time on the page has been met'),
+            'tracksplayback' => new external_value(PARAM_BOOL, 'Whether the video reports playback (YouTube, Vimeo)'),
+            'watchedpercent' => new external_value(PARAM_INT, 'Percentage of the video watched'),
+            'complete' => new external_value(PARAM_BOOL, 'Whether the activity\'s requirements are met'),
         ];
     }
 }

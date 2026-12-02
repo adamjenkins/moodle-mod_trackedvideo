@@ -32,4 +32,27 @@ if ($ADMIN->fulltree) {
         "www.youtube.com\nwww.youtube-nocookie.com\nplayer.vimeo.com",
         PARAM_RAW_TRIMMED
     ));
+    $settings->add(new admin_setting_heading(
+        'mod_trackedvideo/playbackfeatures',
+        new lang_string('playbackfeatures', 'mod_trackedvideo'),
+        new lang_string('playbackfeatures_desc', 'mod_trackedvideo')
+    ));
+    $settings->add(new admin_setting_configcheckbox(
+        'mod_trackedvideo/autoduration',
+        new lang_string('autoduration', 'mod_trackedvideo'),
+        new lang_string('autoduration_desc', 'mod_trackedvideo'),
+        1
+    ));
+    $settings->add(new admin_setting_configcheckbox(
+        'mod_trackedvideo/resume',
+        new lang_string('resume', 'mod_trackedvideo'),
+        new lang_string('resume_desc', 'mod_trackedvideo'),
+        1
+    ));
+    $settings->add(new admin_setting_configcheckbox(
+        'mod_trackedvideo/watchedbar',
+        new lang_string('watchedbar', 'mod_trackedvideo'),
+        new lang_string('watchedbar_desc', 'mod_trackedvideo'),
+        1
+    ));
 }

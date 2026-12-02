@@ -56,6 +56,12 @@ class provider implements
             'totalseconds' => 'privacy:metadata:progress:totalseconds',
             'creditedto' => 'privacy:metadata:progress:creditedto',
             'timereached' => 'privacy:metadata:progress:timereached',
+            'watchedmap' => 'privacy:metadata:progress:watchedmap',
+            'watchedseconds' => 'privacy:metadata:progress:watchedseconds',
+            'playedseconds' => 'privacy:metadata:progress:playedseconds',
+            'excessseconds' => 'privacy:metadata:progress:excessseconds',
+            'timewatched' => 'privacy:metadata:progress:timewatched',
+            'lastposition' => 'privacy:metadata:progress:lastposition',
             'timecreated' => 'privacy:metadata:progress:timecreated',
             'timemodified' => 'privacy:metadata:progress:timemodified',
         ], 'privacy:metadata:progress');
@@ -68,6 +74,7 @@ class provider implements
         ], 'privacy:metadata:session');
         $collection->add_external_location_link('videoprovider', [
             'ipaddress' => 'privacy:metadata:videoprovider:ipaddress',
+            'playback' => 'privacy:metadata:videoprovider:playback',
         ], 'privacy:metadata:videoprovider');
         return $collection;
     }
@@ -143,6 +150,15 @@ class provider implements
                     'totalseconds' => (int)$progress->totalseconds,
                     'creditedto' => transform::datetime($progress->creditedto),
                     'timereached' => $progress->timereached ? transform::datetime($progress->timereached) : null,
+                    'watchedranges' => array_map(
+                        fn($range) => $range[0] . '-' . $range[1],
+                        \mod_trackedvideo\local\playback::ranges((string)$progress->watchedmap)
+                    ),
+                    'watchedseconds' => (int)$progress->watchedseconds,
+                    'playedseconds' => (int)$progress->playedseconds,
+                    'excessseconds' => (int)$progress->excessseconds,
+                    'timewatched' => $progress->timewatched ? transform::datetime($progress->timewatched) : null,
+                    'lastposition' => (int)$progress->lastposition,
                     'timecreated' => transform::datetime($progress->timecreated),
                     'timemodified' => transform::datetime($progress->timemodified),
                 ];

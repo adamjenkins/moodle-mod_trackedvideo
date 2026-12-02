@@ -1,3 +1,20 @@
+# Tracked video, unreleased (2026120200)
+
+- Playback tracking for YouTube and Vimeo videos: the page reads the player through its API and
+  reports which seconds of the video played; each second counts once, and seeking forward counts
+  nothing. Page time bounds what is credited: playback reported beyond the time the page was open is
+  not counted and is noted in the viewing report's new Check column, as is playback reported past the
+  end of the video.
+- New completion rule "Watch at least this percentage of the video".
+- Optional grade (points), set in the Grade section of the activity settings: the share of the video
+  watched (for other hosts the viewing time as a share of the required time), or grade steps, "N
+  minutes watched or more gives P% of the grade".
+- Viewing report: Watched (%) and Check columns for YouTube and Vimeo videos.
+- Page time tracking is unchanged and remains the measure for other hosts.
+- YouTube and Vimeo features, each a site setting that is on by default: the activity form reads the video's
+  length from the preview; learners continue where they left off; the viewing report shows each learner's
+  watched parts as a bar (time ranges in the CSV).
+
 # Tracked video 0.1.0 (2026120100)
 
 First release (alpha) for Moodle 5.2 and 5.3.

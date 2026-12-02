@@ -29,6 +29,9 @@ use mod_trackedvideo\event\viewing_requirement_met;
  * server's; the client sends only its token and a sequence number, and a sequence number at or below
  * the last accepted one credits nothing (retries and replays).
  *
+ * When the video is a YouTube or Vimeo player, the heartbeat also carries the ranges of the video played
+ * since the previous one; playback::apply() credits them within what the time on the page allows.
+ *
  * @package    mod_trackedvideo
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -54,6 +57,9 @@ class tracker {
 
     /** @var int A session with no heartbeat for this long has ended and is deleted. */
     public const SESSION_LIFETIME = HOURSECS;
+
+    /** @var int The gradebook is updated when the grade crosses a multiple of this percentage. */
+    public const GRADE_STEP = 5;
 
     /** @var string Heartbeat credited (possibly zero seconds). */
     public const STATUS_OK = 'ok';
@@ -177,9 +183,23 @@ class tracker {
      * @param int $userid User id (the caller has checked it is the current user).
      * @param string $token Session token.
      * @param int $seq Sequence number, starting at 1 for each session.
+     * @param array $ranges Video played since the previous heartbeat: ['start' => s, 'end' => s] in whole seconds.
+     *     Ignored unless the video reports playback (playback::tracks_playback()).
+     * @param int $duration Video length reported by the player, in seconds; 0 if not known.
+     * @param int $position The player's position in seconds, -1 if not known; stored for resuming only while
+     *     resuming is enabled (playback::FEATURE_RESUME).
      * @return array{status: string, credited: int, progress: \stdClass}
      */
-    public static function heartbeat(\stdClass $trackedvideo, \cm_info $cm, int $userid, string $token, int $seq): array {
+    public static function heartbeat(
+        \stdClass $trackedvideo,
+        \cm_info $cm,
+        int $userid,
+        string $token,
+        int $seq,
+        array $ranges = [],
+        int $duration = 0,
+        int $position = -1
+    ): array {
         global $DB;
         $session = $DB->get_record('trackedvideo_session', ['token' => $token]);
         $now = self::now();
@@ -202,8 +222,14 @@ class tracker {
             return ['status' => self::STATUS_BUSY, 'credited' => 0,
                 'progress' => self::get_progress($trackedvideo, $userid)];
         }
+        $tracksplayback = playback::tracks_playback($trackedvideo);
+        if ($tracksplayback && $duration > 0) {
+            self::record_player_length($trackedvideo, $duration);
+        }
         $justmet = false;
+        $justwatched = false;
         $firstbeat = false;
+        $gradebefore = null;
         try {
             // Read again inside the lock: a parallel request may have moved both rows.
             $session = $DB->get_record('trackedvideo_session', ['id' => $session->id]);
@@ -227,13 +253,24 @@ class tracker {
                     'totalseconds' => 0,
                     'creditedto' => 0,
                     'timereached' => null,
+                    'watchedmap' => null,
+                    'watchedseconds' => 0,
+                    'playedseconds' => 0,
+                    'excessseconds' => 0,
+                    'timewatched' => null,
+                    'lastposition' => 0,
                     'timecreated' => $now,
                     'timemodified' => $now,
                 ];
                 $progress->id = $DB->insert_record('trackedvideo_progress', $progress);
             }
+            $gradebefore = self::grade_percent($trackedvideo, $progress, $tracksplayback);
             $from = max((int)$session->lastheartbeat, (int)$progress->creditedto, $now - self::MAX_CREDIT_SECONDS);
             $credited = max(0, $now - $from);
+            // Playback may not run ahead of the time this page has been open since its previous heartbeat (capped as
+            // page time is); two tabs playing together each have their own allowance, but the seconds they mark
+            // are counted once.
+            $elapsed = min(self::MAX_CREDIT_SECONDS, max(0, $now - (int)$session->lastheartbeat));
 
             $DB->update_record('trackedvideo_session', (object)[
                 'id' => $session->id,
@@ -250,6 +287,32 @@ class tracker {
                 $progress->timereached = $now;
                 $justmet = true;
             }
+            if ($tracksplayback && $ranges) {
+                // What the browser claimed, the part past the end of the video included, so the Check column
+                // shows the whole claim; only the part within the video can be credited.
+                $claimed = playback::total(playback::normalise($ranges, playback::MAX_SECONDS));
+                $clean = playback::normalise($ranges, playback::limit($trackedvideo));
+                $accepted = 0;
+                if ($clean) {
+                    $applied = playback::apply((string)($progress->watchedmap ?? ''), $clean, playback::budget($elapsed));
+                    $accepted = $applied['accepted'];
+                    $progress->watchedmap = $applied['map'];
+                    $progress->playedseconds = (int)$progress->playedseconds + $accepted;
+                    $progress->watchedseconds = playback::count($applied['map'], playback::length($trackedvideo));
+                    $progress->timemodified = $now;
+                }
+                if ($claimed > $accepted) {
+                    $progress->excessseconds = (int)$progress->excessseconds + $claimed - $accepted;
+                    $progress->timemodified = $now;
+                }
+            }
+            if ($tracksplayback && $position >= 0 && playback::enabled(playback::FEATURE_RESUME)) {
+                $progress->lastposition = min($position, max(playback::limit($trackedvideo), 0));
+            }
+            if (empty($progress->timewatched) && self::meets_watch((int)$progress->watchedseconds, $trackedvideo)) {
+                $progress->timewatched = $now;
+                $justwatched = true;
+            }
             $DB->update_record('trackedvideo_progress', $progress);
             $transaction->allow_commit();
         } finally {
@@ -259,13 +322,99 @@ class tracker {
         if ($justmet) {
             self::trigger_met($trackedvideo, $cm, $userid, (int)$progress->totalseconds);
         }
-        if ($justmet || ($firstbeat && !empty($progress->timereached))) {
+        $anymet = !empty($progress->timereached) || !empty($progress->timewatched);
+        if ($justmet || $justwatched || ($firstbeat && $anymet)) {
             // When first met, and once per page session after that: the latter heals a completion state that
             // missed the update (e.g. the rule was switched on later). Not on every heartbeat, because core's
             // update_state() rebuilds the user's completion cache each time.
             self::update_completion($cm, $trackedvideo, $userid, COMPLETION_COMPLETE);
         }
+        if ((int)($trackedvideo->grade ?? 0) > 0) {
+            // The gradebook hears of each step of GRADE_STEP percent, of 100, and once per page session; not of
+            // every heartbeat (a grade update recalculates the course total).
+            $gradeafter = self::grade_percent($trackedvideo, $progress, $tracksplayback);
+            // Grade steps change the grade rarely: each change is sent.
+            $bysteps = (int)($trackedvideo->grademethod ?? 0) === gradesteps::METHOD_STEPS;
+            if (
+                $firstbeat || intdiv($gradeafter, self::GRADE_STEP) !== intdiv((int)$gradebefore, self::GRADE_STEP)
+                || ($gradeafter === 100 && $gradebefore !== 100) || ($bysteps && $gradeafter !== $gradebefore)
+            ) {
+                self::push_grade($trackedvideo, $cm, $userid);
+            }
+        }
         return ['status' => self::STATUS_OK, 'credited' => $credited, 'progress' => self::to_summary($progress, $trackedvideo)];
+    }
+
+    /**
+     * Store the exact video length the player reported, when none is stored yet and it is plausible: within
+     * playback::DURATION_MATCH_SECONDS of the teacher's duration when there is one.
+     *
+     * @param \stdClass $trackedvideo Instance record; playerseconds is updated in it too.
+     * @param int $duration Seconds reported.
+     */
+    private static function record_player_length(\stdClass $trackedvideo, int $duration): void {
+        global $DB;
+        if ((int)($trackedvideo->playerseconds ?? 0) > 0 || $duration > playback::MAX_SECONDS) {
+            return;
+        }
+        $teacher = (int)($trackedvideo->durationseconds ?? 0);
+        if ($teacher > 0 && abs($duration - $teacher) > playback::DURATION_MATCH_SECONDS) {
+            return;
+        }
+        $DB->set_field('trackedvideo', 'playerseconds', $duration, ['id' => $trackedvideo->id, 'playerseconds' => 0]);
+        $trackedvideo->playerseconds = $duration;
+    }
+
+    /**
+     * Whether watched seconds meet the watched-percentage rule (false when the rule is off).
+     *
+     * @param int $watchedseconds Distinct seconds watched.
+     * @param \stdClass $trackedvideo Instance record.
+     * @return bool
+     */
+    public static function meets_watch(int $watchedseconds, \stdClass $trackedvideo): bool {
+        $required = (int)($trackedvideo->completionwatchpercent ?? 0);
+        return $required > 0 && playback::percent($watchedseconds, playback::length($trackedvideo)) >= $required;
+    }
+
+    /**
+     * The percentage the grade is made of: the share of the video watched when the video reports playback;
+     * otherwise the time on the page as a share of the required time.
+     *
+     * @param \stdClass $trackedvideo Instance record.
+     * @param \stdClass|null $progress Progress record, or null.
+     * @param bool|null $tracksplayback playback::tracks_playback(), if already known.
+     * @return int 0-100
+     */
+    public static function grade_percent(\stdClass $trackedvideo, ?\stdClass $progress, ?bool $tracksplayback = null): int {
+        if (!$progress) {
+            return 0;
+        }
+        $tracksplayback = $tracksplayback ?? playback::tracks_playback($trackedvideo);
+        if ((int)($trackedvideo->grademethod ?? 0) === gradesteps::METHOD_STEPS) {
+            $seconds = $tracksplayback ? (int)$progress->watchedseconds : (int)$progress->totalseconds;
+            return gradesteps::percent(gradesteps::decode($trackedvideo->gradesteps ?? null), $seconds);
+        }
+        if ($tracksplayback) {
+            return playback::percent((int)$progress->watchedseconds, playback::length($trackedvideo));
+        }
+        $required = (int)$trackedvideo->requiredseconds;
+        return $required > 0 ? min(100, intdiv((int)$progress->totalseconds * 100, $required)) : 0;
+    }
+
+    /**
+     * Send one user's grade to the gradebook (no grade when they have no progress).
+     *
+     * @param \stdClass $trackedvideo Instance record.
+     * @param \cm_info $cm Course module.
+     * @param int $userid User id.
+     */
+    public static function push_grade(\stdClass $trackedvideo, \cm_info $cm, int $userid): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/trackedvideo/lib.php');
+        $instance = clone $trackedvideo;
+        $instance->cmidnumber = $cm->idnumber;
+        trackedvideo_update_grades($instance, $userid);
     }
 
     /**
@@ -302,13 +451,46 @@ class tracker {
     private static function to_summary(?\stdClass $progress, \stdClass $trackedvideo): \stdClass {
         $total = $progress ? (int)$progress->totalseconds : 0;
         $reached = ($progress && !empty($progress->timereached)) ? (int)$progress->timereached : null;
+        $watched = $progress ? (int)($progress->watchedseconds ?? 0) : 0;
+        $watchedat = ($progress && !empty($progress->timewatched)) ? (int)$progress->timewatched : null;
+        $met = $reached !== null || self::meets($total, $trackedvideo);
+        $watchmet = $watchedat !== null || self::meets_watch($watched, $trackedvideo);
+        $tracksplayback = playback::tracks_playback($trackedvideo);
+        $lastupdate = ($progress && ($total > 0 || $watched > 0)) ? (int)$progress->timemodified : null;
         return (object)[
             'totalseconds' => $total,
             'requiredseconds' => (int)$trackedvideo->requiredseconds,
-            'met' => $reached !== null || self::meets($total, $trackedvideo),
+            'met' => $met,
             'timereached' => $reached,
-            'lastupdate' => ($progress && $total > 0) ? (int)$progress->timemodified : null,
+            'lastupdate' => $lastupdate,
+            'tracksplayback' => $tracksplayback,
+            'watchedseconds' => $watched,
+            'watchedpercent' => playback::percent($watched, playback::length($trackedvideo)),
+            'watchmet' => $watchmet,
+            'timewatched' => $watchedat,
+            'playedseconds' => $progress ? (int)($progress->playedseconds ?? 0) : 0,
+            'excessseconds' => $progress ? (int)($progress->excessseconds ?? 0) : 0,
+            'lastposition' => $progress ? (int)($progress->lastposition ?? 0) : 0,
+            'complete' => self::requirements_met($trackedvideo, $met, $watchmet),
         ];
+    }
+
+    /**
+     * Whether the activity's requirements are met: each completion rule that is on; the required time when no
+     * rule is on (as before the watched-percentage rule existed).
+     *
+     * @param \stdClass $trackedvideo Instance record.
+     * @param bool $met Required time met.
+     * @param bool $watchmet Watched percentage met.
+     * @return bool
+     */
+    public static function requirements_met(\stdClass $trackedvideo, bool $met, bool $watchmet): bool {
+        $timerule = !empty($trackedvideo->completionrequiredtime);
+        $watchrule = (int)($trackedvideo->completionwatchpercent ?? 0) > 0;
+        if (!$timerule && !$watchrule) {
+            return $met;
+        }
+        return (!$timerule || $met) && (!$watchrule || $watchmet);
     }
 
     /**
@@ -322,21 +504,41 @@ class tracker {
      */
     public static function apply_requirement(\stdClass $trackedvideo, \cm_info $cm): int {
         global $DB;
-        if ((int)$trackedvideo->requiredseconds <= 0) {
-            return 0;
-        }
         $now = self::now();
-        $rows = $DB->get_records_select(
-            'trackedvideo_progress',
-            'trackedvideoid = :tvid AND timereached IS NULL AND totalseconds >= :required',
-            ['tvid' => $trackedvideo->id, 'required' => $trackedvideo->requiredseconds]
-        );
-        foreach ($rows as $row) {
-            $DB->set_field('trackedvideo_progress', 'timereached', $now, ['id' => $row->id]);
-            self::trigger_met($trackedvideo, $cm, (int)$row->userid, (int)$row->totalseconds);
-            self::update_completion($cm, $trackedvideo, (int)$row->userid, COMPLETION_COMPLETE);
+        $marked = [];
+        if ((int)$trackedvideo->requiredseconds > 0) {
+            $rows = $DB->get_records_select(
+                'trackedvideo_progress',
+                'trackedvideoid = :tvid AND timereached IS NULL AND totalseconds >= :required',
+                ['tvid' => $trackedvideo->id, 'required' => $trackedvideo->requiredseconds]
+            );
+            foreach ($rows as $row) {
+                $DB->set_field('trackedvideo_progress', 'timereached', $now, ['id' => $row->id]);
+                self::trigger_met($trackedvideo, $cm, (int)$row->userid, (int)$row->totalseconds);
+                $marked[(int)$row->userid] = true;
+            }
         }
-        return count($rows);
+        if ((int)($trackedvideo->completionwatchpercent ?? 0) > 0) {
+            // A new duration or a lower percentage: watched seconds are counted again against the length.
+            $rows = $DB->get_records_select(
+                'trackedvideo_progress',
+                'trackedvideoid = :tvid AND timewatched IS NULL AND watchedseconds > 0',
+                ['tvid' => $trackedvideo->id]
+            );
+            $length = playback::length($trackedvideo);
+            foreach ($rows as $row) {
+                $watched = playback::count((string)$row->watchedmap, $length);
+                $DB->set_field('trackedvideo_progress', 'watchedseconds', $watched, ['id' => $row->id]);
+                if (self::meets_watch($watched, $trackedvideo)) {
+                    $DB->set_field('trackedvideo_progress', 'timewatched', $now, ['id' => $row->id]);
+                    $marked[(int)$row->userid] = true;
+                }
+            }
+        }
+        foreach (array_keys($marked) as $userid) {
+            self::update_completion($cm, $trackedvideo, $userid, COMPLETION_COMPLETE);
+        }
+        return count($marked);
     }
 
     /**
@@ -368,6 +570,9 @@ class tracker {
         $DB->delete_records('trackedvideo_session', $conditions);
         foreach ($userids as $uid) {
             self::update_completion($cm, $trackedvideo, (int)$uid, COMPLETION_INCOMPLETE);
+            if ((int)($trackedvideo->grade ?? 0) > 0) {
+                self::push_grade($trackedvideo, $cm, (int)$uid);
+            }
         }
         $event = progress_reset::create([
             'objectid' => $trackedvideo->id,
@@ -413,7 +618,7 @@ class tracker {
     private static function update_completion(\cm_info $cm, \stdClass $trackedvideo, int $userid, int $possible): void {
         global $CFG;
         require_once($CFG->libdir . '/completionlib.php');
-        if (empty($trackedvideo->completionrequiredtime)) {
+        if (empty($trackedvideo->completionrequiredtime) && empty($trackedvideo->completionwatchpercent)) {
             return;
         }
         $completion = new \completion_info($cm->get_course());

@@ -19,9 +19,11 @@ declare(strict_types=1);
 namespace mod_trackedvideo\completion;
 
 use core_completion\activity_custom_completion;
+use mod_trackedvideo\local\tracker;
 
 /**
- * Custom completion rule: the learner has spent the required time on the activity page.
+ * Custom completion rules: the learner has spent the required time on the activity page; the learner has
+ * watched the required percentage of the video (YouTube and Vimeo players).
  *
  * @package    mod_trackedvideo
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -39,19 +41,21 @@ class custom_completion extends activity_custom_completion {
     public function get_state(string $rule): int {
         global $DB;
         $this->validate_rule($rule);
-        $required = (int)$DB->get_field('trackedvideo', 'requiredseconds', ['id' => $this->cm->instance]);
+        $trackedvideo = $DB->get_record('trackedvideo', ['id' => $this->cm->instance], '*', MUST_EXIST);
         $progress = $DB->get_record(
             'trackedvideo_progress',
             ['trackedvideoid' => $this->cm->instance, 'userid' => $this->userid],
-            'totalseconds, timereached'
+            'totalseconds, timereached, watchedseconds, timewatched'
         );
         if (!$progress) {
             return COMPLETION_INCOMPLETE;
         }
-        if (!empty($progress->timereached) || ($required > 0 && (int)$progress->totalseconds >= $required)) {
-            return COMPLETION_COMPLETE;
+        if ($rule === 'completionwatchpercent') {
+            $met = !empty($progress->timewatched) || tracker::meets_watch((int)$progress->watchedseconds, $trackedvideo);
+        } else {
+            $met = !empty($progress->timereached) || tracker::meets((int)$progress->totalseconds, $trackedvideo);
         }
-        return COMPLETION_INCOMPLETE;
+        return $met ? COMPLETION_COMPLETE : COMPLETION_INCOMPLETE;
     }
 
     /**
@@ -60,7 +64,7 @@ class custom_completion extends activity_custom_completion {
      * @return array
      */
     public static function get_defined_custom_rules(): array {
-        return ['completionrequiredtime'];
+        return ['completionrequiredtime', 'completionwatchpercent'];
     }
 
     /**
@@ -71,12 +75,14 @@ class custom_completion extends activity_custom_completion {
     public function get_custom_rule_descriptions(): array {
         global $DB;
         $required = (int)$DB->get_field('trackedvideo', 'requiredseconds', ['id' => $this->cm->instance]);
+        $percent = (int)($this->cm->customdata['customcompletionrules']['completionwatchpercent'] ?? 0);
         return [
             'completionrequiredtime' => get_string(
                 'completiondetail:requiredtime',
                 'mod_trackedvideo',
                 format_float($required / MINSECS, 0)
             ),
+            'completionwatchpercent' => get_string('completiondetail:watchpercent', 'mod_trackedvideo', $percent),
         ];
     }
 
@@ -86,6 +92,7 @@ class custom_completion extends activity_custom_completion {
      * @return array
      */
     public function get_sort_order(): array {
-        return ['completionview', 'completionrequiredtime'];
+        return ['completionview', 'completionwatchpercent', 'completionrequiredtime', 'completionusegrade',
+            'completionpassgrade'];
     }
 }

@@ -136,7 +136,7 @@ final class embed_test extends \advanced_testcase {
             'mod_trackedvideo/player',
             embed::export_for_template($code, 'Fallback')
         );
-        $this->assertStringContainsString('<iframe src="https://player.vimeo.com/video/1?a=1&amp;b=2"', $html);
+        $this->assertStringContainsString('data-provider="vimeo" src="https://player.vimeo.com/video/1?a=1&amp;b=2"', $html);
         $this->assertStringContainsString('title="T &quot;x&quot;"', $html);
         // A quote in the address is refused rather than escaped.
         $quoted = embed::parse('<iframe src="https://player.vimeo.com/v?a=&quot;x"></iframe>');

@@ -94,9 +94,10 @@ class embed {
      * @param string $code The pasted code.
      * @param string[]|null $allowedhosts Host patterns; null reads the site setting.
      * @return array{error: ?string, errorparam: ?string, src: ?string, title: ?string, allow: string,
-     *     referrerpolicy: ?string, ratio: float, discarded: int}
+     *     referrerpolicy: ?string, ratio: float, discarded: int, provider: string}
      *     error is a mod_trackedvideo string key when the code cannot be used; discarded counts the
-     *     elements other than the iframe that were dropped.
+     *     elements other than the iframe that were dropped; provider is the player API the page can read
+     *     playback from (playback::provider()), '' for none.
      */
     public static function parse(string $code, ?array $allowedhosts = null): array {
         $result = [
@@ -108,6 +109,7 @@ class embed {
             'referrerpolicy' => null,
             'ratio' => self::DEFAULT_RATIO,
             'discarded' => 0,
+            'provider' => '',
         ];
         $code = trim($code);
         if ($code === '') {
@@ -156,6 +158,7 @@ class embed {
             return $result;
         }
         $result['src'] = $checked['src'];
+        $result['provider'] = playback::provider($checked['src']);
         return $result;
     }
 
@@ -259,9 +262,10 @@ class embed {
      *
      * @param string $code The stored embed code.
      * @param string $fallbacktitle Accessible title when the code has none (the activity name).
+     * @param int $start Seconds to start the video at (resuming); 0 for the video's own start.
      * @return array
      */
-    public static function export_for_template(string $code, string $fallbacktitle): array {
+    public static function export_for_template(string $code, string $fallbacktitle, int $start = 0): array {
         $parsed = self::parse($code);
         if ($parsed['error']) {
             return [
@@ -271,11 +275,42 @@ class embed {
         }
         return [
             'hasplayer' => true,
-            'src' => $parsed['src'],
+            'src' => self::player_src($parsed['src'], $parsed['provider'], $start),
+            'provider' => $parsed['provider'],
             'title' => $parsed['title'] ?? $fallbacktitle,
             'allow' => $parsed['allow'],
             'referrerpolicy' => $parsed['referrerpolicy'],
             'ratio' => sprintf('%.4F', $parsed['ratio']),
         ];
+    }
+
+    /**
+     * The iframe address the page uses. A YouTube player answers its player API only when the address asks for
+     * it (enablejsapi=1) and names the page's origin; other addresses are used as they are. A start position
+     * (resuming) is YouTube's start parameter or Vimeo's #t= fragment, so the player opens there without
+     * playing: no seek through the player API, which would start playback.
+     *
+     * @param string $src Checked https URL.
+     * @param string $provider From playback::provider().
+     * @param int $start Seconds to start at; 0 for none.
+     * @return string
+     */
+    public static function player_src(string $src, string $provider, int $start = 0): string {
+        global $CFG;
+        if ($provider === playback::PROVIDER_VIMEO && $start > 0) {
+            return preg_replace('/#.*$/', '', $src) . '#t=' . $start . 's';
+        }
+        if ($provider !== playback::PROVIDER_YOUTUBE) {
+            return $src;
+        }
+        $site = parse_url($CFG->wwwroot);
+        $origin = ($site['scheme'] ?? 'https') . '://' . ($site['host'] ?? '') . (isset($site['port']) ? ':' . $site['port'] : '');
+        $url = new \moodle_url($src);
+        $url->param('enablejsapi', 1);
+        $url->param('origin', $origin);
+        if ($start > 0) {
+            $url->param('start', $start);
+        }
+        return $url->out(false);
     }
 }

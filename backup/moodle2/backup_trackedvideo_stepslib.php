@@ -41,11 +41,13 @@ class backup_trackedvideo_activity_structure_step extends backup_activity_struct
 
         $trackedvideo = new backup_nested_element('trackedvideo', ['id'], [
             'name', 'intro', 'introformat', 'embedcode', 'durationseconds', 'requiredseconds', 'showprogress',
-            'completionrequiredtime', 'timecreated', 'timemodified',
+            'completionrequiredtime', 'completionwatchpercent', 'grade', 'grademethod', 'gradesteps', 'playerseconds',
+            'timecreated', 'timemodified',
         ]);
         $progresses = new backup_nested_element('progresses');
         $progress = new backup_nested_element('progress', ['id'], [
-            'userid', 'totalseconds', 'timereached', 'timecreated', 'timemodified',
+            'userid', 'totalseconds', 'timereached', 'watchedmap', 'watchedseconds', 'playedseconds', 'excessseconds',
+            'timewatched', 'lastposition', 'timecreated', 'timemodified',
         ]);
         $trackedvideo->add_child($progresses);
         $progresses->add_child($progress);

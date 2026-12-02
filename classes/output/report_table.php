@@ -23,7 +23,8 @@ require_once($CFG->libdir . '/tablelib.php');
 require_once($CFG->libdir . '/completionlib.php');
 
 /**
- * Viewing report: every enrolled learner (zero time included) with their page time and completion.
+ * Viewing report: every enrolled learner (zero time included) with their page time, the share of the video
+ * they played (YouTube and Vimeo players), anything for the teacher to check, and completion.
  *
  * Learners are the users core counts in completion reports (moodle/course:isincompletionreports).
  *
@@ -57,6 +58,8 @@ class report_table extends \core_table\sql_table {
     /** @var string[] Column headers, as defined for the page. */
     protected array $allheaders = [];
 
+    /** @var bool Whether the video reports playback. */
+    protected bool $tracksplayback;
     /**
      * Constructor.
      *
@@ -82,17 +85,34 @@ class report_table extends \core_table\sql_table {
         $completion = new \completion_info($cm->get_course());
         $this->completionenabled = $completion->is_enabled($cm) != COMPLETION_TRACKING_NONE;
         $this->canreset = has_capability('mod/trackedvideo:resetprogress', $context);
+        $this->tracksplayback = \mod_trackedvideo\local\playback::tracks_playback($trackedvideo);
 
-        $columns = ['fullname', 'userid', 'recording', 'totalseconds', 'required', 'status', 'lastupdate'];
+        $columns = ['fullname', 'userid', 'recording'];
         $headers = [
             get_string('fullnameuser'),
             get_string('userid', 'mod_trackedvideo'),
             get_string('recording', 'mod_trackedvideo'),
+        ];
+        if ($this->tracksplayback) {
+            $columns[] = 'watchedseconds';
+            $headers[] = get_string('watchedpercent', 'mod_trackedvideo');
+            if (\mod_trackedvideo\local\playback::enabled(\mod_trackedvideo\local\playback::FEATURE_WATCHEDBAR)) {
+                $columns[] = 'watchedparts';
+                $headers[] = get_string('watchedparts', 'mod_trackedvideo');
+            }
+        }
+        array_push($columns, 'totalseconds', 'required', 'status', 'lastupdate');
+        array_push(
+            $headers,
             get_string('viewingtime', 'mod_trackedvideo'),
             get_string('requiredtime', 'mod_trackedvideo'),
             get_string('completionstatus', 'mod_trackedvideo'),
-            get_string('lastupdate', 'mod_trackedvideo'),
-        ];
+            get_string('lastupdate', 'mod_trackedvideo')
+        );
+        if ($this->tracksplayback) {
+            $columns[] = 'check';
+            $headers[] = get_string('check', 'mod_trackedvideo');
+        }
         if ($this->canreset) {
             $columns[] = 'actions';
             $headers[] = get_string('actions');
@@ -107,6 +127,8 @@ class report_table extends \core_table\sql_table {
         $this->no_sorting('status');
         $this->no_sorting('required');
         $this->no_sorting('actions');
+        $this->no_sorting('check');
+        $this->no_sorting('watchedparts');
         $this->collapsible(false);
         $this->set_attribute('class', 'generaltable mod-trackedvideo-report');
 
@@ -118,6 +140,8 @@ class report_table extends \core_table\sql_table {
         );
         $namefields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
         $fields = "u.id, u.id AS userid, {$namefields}, COALESCE(p.totalseconds, 0) AS totalseconds,
+                   COALESCE(p.watchedseconds, 0) AS watchedseconds, COALESCE(p.excessseconds, 0) AS excessseconds,
+                   p.watchedmap,
                    p.timereached, p.timemodified AS lastupdate, cmc.completionstate, cmc.overrideby";
         $from = "{user} u
                  JOIN ({$enrolsql}) je ON je.id = u.id
@@ -244,6 +268,70 @@ class report_table extends \core_table\sql_table {
     }
 
     /**
+     * Watched percentage column.
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_watchedseconds($row) {
+        $length = \mod_trackedvideo\local\playback::length($this->trackedvideo);
+        return (string)\mod_trackedvideo\local\playback::percent((int)$row->watchedseconds, $length);
+    }
+
+    /**
+     * Watched parts: a bar across the video's length with the watched stretches filled, and the same as text for
+     * screen readers and downloads ("0:00-5:30, 10:00-12:15"). Gaps are parts not watched (skipped or not reached).
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_watchedparts($row) {
+        $length = \mod_trackedvideo\local\playback::length($this->trackedvideo);
+        $ranges = [];
+        foreach (\mod_trackedvideo\local\playback::ranges((string)($row->watchedmap ?? '')) as [$start, $end]) {
+            if ($length > 0 && $start < $length) {
+                $ranges[] = [$start, min($end, $length)];
+            }
+        }
+        $text = $ranges ? \mod_trackedvideo\local\playback::ranges_text($ranges) : get_string('watchednone', 'mod_trackedvideo');
+        if ($this->is_downloading()) {
+            return $ranges ? $text : '';
+        }
+        $segments = '';
+        foreach ($ranges as [$start, $end]) {
+            $left = sprintf('%.3F', $start * 100 / $length);
+            $width = sprintf('%.3F', max(0.2, ($end - $start) * 100 / $length));
+            $segments .= \html_writer::span('', 'mod-trackedvideo-bar-part', ['style' => "left: {$left}%; width: {$width}%;"]);
+        }
+        $label = get_string('watchedpartslabel', 'mod_trackedvideo', $text);
+        return \html_writer::div($segments, 'mod-trackedvideo-bar', ['role' => 'img', 'aria-label' => $label, 'title' => $label]);
+    }
+
+    /**
+     * What the teacher may want to look at: playback reported beyond the time the page was open, or a long time
+     * on the page with no playback reported. Neither is proof of anything; both have ordinary causes.
+     *
+     * @param \stdClass $row
+     * @return string
+     */
+    public function col_check($row) {
+        $notes = [];
+        if ((int)$row->excessseconds >= \mod_trackedvideo\local\playback::FLAG_EXCESS_SECONDS) {
+            $notes[] = get_string('checkexcess', 'mod_trackedvideo', self::minutes((int)$row->excessseconds));
+        }
+        if (
+            (int)$row->watchedseconds === 0
+            && (int)$row->totalseconds >= \mod_trackedvideo\local\playback::FLAG_NOPLAYBACK_SECONDS
+        ) {
+            $notes[] = get_string('checknoplayback', 'mod_trackedvideo');
+        }
+        if ($this->is_downloading()) {
+            return implode(' ', $notes);
+        }
+        return $notes ? implode(\html_writer::empty_tag('br'), array_map('s', $notes)) : '';
+    }
+
+    /**
      * Required time column.
      *
      * @param \stdClass $row
@@ -279,7 +367,7 @@ class report_table extends \core_table\sql_table {
      * @return string
      */
     public function col_lastupdate($row) {
-        if (empty($row->lastupdate) || (int)$row->totalseconds === 0) {
+        if (empty($row->lastupdate) || ((int)$row->totalseconds === 0 && (int)$row->watchedseconds === 0)) {
             return $this->is_downloading() ? '' : '-';
         }
         if ($this->is_downloading()) {
@@ -296,7 +384,7 @@ class report_table extends \core_table\sql_table {
      */
     public function col_actions($row) {
         global $OUTPUT;
-        if ($this->is_downloading() || (int)$row->totalseconds === 0) {
+        if ($this->is_downloading() || ((int)$row->totalseconds === 0 && (int)$row->watchedseconds === 0)) {
             return '';
         }
         $url = new \moodle_url('/mod/trackedvideo/report.php', [

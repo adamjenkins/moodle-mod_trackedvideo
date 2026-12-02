@@ -22,6 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use mod_trackedvideo\local\gradesteps;
 use mod_trackedvideo\local\tracker;
 
 /**
@@ -39,8 +40,8 @@ function trackedvideo_supports($feature) {
         case FEATURE_COMPLETION_HAS_RULES:
         case FEATURE_GROUPS:
         case FEATURE_GROUPINGS:
-            return true;
         case FEATURE_GRADE_HAS_GRADE:
+            return true;
         case FEATURE_GRADE_OUTCOMES:
             return false;
         case FEATURE_MOD_PURPOSE:
@@ -69,6 +70,15 @@ function trackedvideo_settings_from_form(stdClass $data): stdClass {
         'requiredseconds' => $required * MINSECS,
         'showprogress' => empty($data->showprogress) ? 0 : 1,
         'completionrequiredtime' => empty($data->completionrequiredtime) ? 0 : 1,
+        'completionwatchpercent' => min(100, max(0, (int)($data->completionwatchpercent ?? 0))),
+        // Points only (the form refuses scales): a percentage of the video maps onto points, not onto a scale.
+        'grade' => max(0, (int)($data->grade ?? 0)),
+        'grademethod' => (int)($data->grademethod ?? 0) === gradesteps::METHOD_STEPS
+            ? gradesteps::METHOD_STEPS : gradesteps::METHOD_PROPORTIONAL,
+        // The form's rows; otherwise steps already stored as JSON (data generator, web services).
+        'gradesteps' => isset($data->gradestepminutes)
+            ? gradesteps::encode(gradesteps::from_form((array)$data->gradestepminutes, (array)($data->gradesteppercent ?? [])))
+            : gradesteps::encode(gradesteps::decode($data->gradesteps ?? null)),
     ];
 }
 
@@ -90,7 +100,10 @@ function trackedvideo_add_instance($data, $mform = null) {
     $record->embedcode = trim((string)($data->embedcode ?? ''));
     $record->timecreated = $now;
     $record->timemodified = $now;
-    return (int)$DB->insert_record('trackedvideo', $record);
+    $record->id = (int)$DB->insert_record('trackedvideo', $record);
+    $record->cmidnumber = $data->cmidnumber ?? '';
+    trackedvideo_grade_item_update($record);
+    return $record->id;
 }
 
 /**
@@ -114,11 +127,19 @@ function trackedvideo_update_instance($data, $mform = null) {
         $record->embedcode = trim((string)$data->embedcode);
     }
     $record->timemodified = time();
+    $old = $DB->get_record('trackedvideo', ['id' => $record->id], '*', MUST_EXIST);
+    // Another video: its length is learned again from its player.
+    if (isset($record->embedcode) && $record->embedcode !== (string)$old->embedcode) {
+        $record->playerseconds = 0;
+    }
     $DB->update_record('trackedvideo', $record);
 
     $trackedvideo = $DB->get_record('trackedvideo', ['id' => $record->id], '*', MUST_EXIST);
     $cm = get_fast_modinfo($trackedvideo->course)->get_cm($data->coursemodule);
     tracker::apply_requirement($trackedvideo, $cm);
+    $trackedvideo->cmidnumber = $data->cmidnumber ?? $cm->idnumber;
+    trackedvideo_grade_item_update($trackedvideo);
+    trackedvideo_update_grades($trackedvideo);
     return true;
 }
 
@@ -130,9 +151,10 @@ function trackedvideo_update_instance($data, $mform = null) {
  */
 function trackedvideo_delete_instance($id) {
     global $DB;
-    if (!$DB->record_exists('trackedvideo', ['id' => $id])) {
+    if (!$trackedvideo = $DB->get_record('trackedvideo', ['id' => $id])) {
         return false;
     }
+    trackedvideo_grade_item_delete($trackedvideo);
     $DB->delete_records('trackedvideo_session', ['trackedvideoid' => $id]);
     $DB->delete_records('trackedvideo_progress', ['trackedvideoid' => $id]);
     $DB->delete_records('trackedvideo', ['id' => $id]);
@@ -169,7 +191,7 @@ function trackedvideo_view($trackedvideo, $course, $cm, $context) {
  */
 function trackedvideo_get_coursemodule_info($coursemodule) {
     global $DB;
-    $fields = 'id, name, intro, introformat, completionrequiredtime';
+    $fields = 'id, name, intro, introformat, completionrequiredtime, completionwatchpercent';
     if (!$trackedvideo = $DB->get_record('trackedvideo', ['id' => $coursemodule->instance], $fields)) {
         return false;
     }
@@ -180,6 +202,7 @@ function trackedvideo_get_coursemodule_info($coursemodule) {
     }
     if ($coursemodule->completion == COMPLETION_TRACKING_AUTOMATIC) {
         $result->customdata['customcompletionrules']['completionrequiredtime'] = $trackedvideo->completionrequiredtime;
+        $result->customdata['customcompletionrules']['completionwatchpercent'] = $trackedvideo->completionwatchpercent;
     }
     return $result;
 }
@@ -198,6 +221,9 @@ function mod_trackedvideo_get_completion_active_rule_descriptions($cm) {
     foreach ($cm->customdata['customcompletionrules'] as $key => $value) {
         if ($key === 'completionrequiredtime' && !empty($value)) {
             $descriptions[] = get_string('completionrequiredtime', 'mod_trackedvideo');
+        }
+        if ($key === 'completionwatchpercent' && !empty($value)) {
+            $descriptions[] = get_string('completiondetail:watchpercent', 'mod_trackedvideo', (int)$value);
         }
     }
     return $descriptions;
@@ -266,6 +292,10 @@ function trackedvideo_reset_userdata($data) {
             $DB->delete_records_select('trackedvideo_session', "trackedvideoid $insql", $params);
             $DB->delete_records_select('trackedvideo_progress', "trackedvideoid $insql", $params);
         }
+        // The grades came from the deleted progress; the course reset's own "Delete all grades" clears them too.
+        if (empty($data->reset_gradebook_grades)) {
+            trackedvideo_reset_gradebook($data->courseid);
+        }
         $status[] = [
             'component' => get_string('modulenameplural', 'mod_trackedvideo'),
             'item' => get_string('resetcourseprogress', 'mod_trackedvideo'),
@@ -273,4 +303,136 @@ function trackedvideo_reset_userdata($data) {
         ];
     }
     return $status;
+}
+
+/**
+ * Create or update the grade item of an instance.
+ *
+ * @param stdClass $trackedvideo Instance record, with cmidnumber when known.
+ * @param array|object|string|null $grades Grades to write, 'reset' to delete them all, or null.
+ * @return int GRADE_UPDATE_OK or another GRADE_UPDATE_ constant.
+ */
+function trackedvideo_grade_item_update($trackedvideo, $grades = null) {
+    global $CFG;
+    require_once($CFG->libdir . '/gradelib.php');
+    $item = ['itemname' => clean_param($trackedvideo->name, PARAM_NOTAGS)];
+    if (!empty($trackedvideo->cmidnumber)) {
+        $item['idnumber'] = $trackedvideo->cmidnumber;
+    }
+    if ((int)($trackedvideo->grade ?? 0) > 0) {
+        $item['gradetype'] = GRADE_TYPE_VALUE;
+        $item['grademax'] = (int)$trackedvideo->grade;
+        $item['grademin'] = 0;
+    } else {
+        $item['gradetype'] = GRADE_TYPE_NONE;
+    }
+    if ($grades === 'reset') {
+        $item['reset'] = true;
+        $grades = null;
+    }
+    return grade_update('mod/trackedvideo', $trackedvideo->course, 'mod', 'trackedvideo', $trackedvideo->id, 0, $grades, $item);
+}
+
+/**
+ * Delete the grade item of an instance.
+ *
+ * @param stdClass $trackedvideo Instance record.
+ * @return int GRADE_UPDATE_OK or another GRADE_UPDATE_ constant.
+ */
+function trackedvideo_grade_item_delete($trackedvideo) {
+    global $CFG;
+    require_once($CFG->libdir . '/gradelib.php');
+    return grade_update(
+        'mod/trackedvideo',
+        $trackedvideo->course,
+        'mod',
+        'trackedvideo',
+        $trackedvideo->id,
+        0,
+        null,
+        ['deleted' => 1]
+    );
+}
+
+/**
+ * Grades of one user or of everyone with progress: the grade percentage (tracker::grade_percent()) of the
+ * maximum grade.
+ *
+ * @param stdClass $trackedvideo Instance record.
+ * @param int $userid One user, or 0 for everyone.
+ * @return array Grade objects (userid, rawgrade) keyed by user id.
+ */
+function trackedvideo_get_user_grades($trackedvideo, $userid = 0) {
+    global $DB;
+    $conditions = ['trackedvideoid' => $trackedvideo->id];
+    if ($userid) {
+        $conditions['userid'] = $userid;
+    }
+    $max = (int)($trackedvideo->grade ?? 0);
+    $tracksplayback = \mod_trackedvideo\local\playback::tracks_playback($trackedvideo);
+    $grades = [];
+    foreach ($DB->get_records('trackedvideo_progress', $conditions) as $progress) {
+        $percent = tracker::grade_percent($trackedvideo, $progress, $tracksplayback);
+        $grades[(int)$progress->userid] = (object)[
+            'userid' => (int)$progress->userid,
+            'rawgrade' => round($max * $percent / 100, 2),
+        ];
+    }
+    return $grades;
+}
+
+/**
+ * Send grades to the gradebook (no grade for a user without progress).
+ *
+ * @param stdClass $trackedvideo Instance record, with cmidnumber when known.
+ * @param int $userid One user, or 0 for everyone.
+ * @param bool $nullifnone Send an empty grade for a user without progress.
+ */
+function trackedvideo_update_grades($trackedvideo, $userid = 0, $nullifnone = true) {
+    if ((int)($trackedvideo->grade ?? 0) <= 0) {
+        trackedvideo_grade_item_update($trackedvideo);
+        return;
+    }
+    $grades = trackedvideo_get_user_grades($trackedvideo, $userid);
+    if ($userid && !$grades && $nullifnone) {
+        $grades = [$userid => (object)['userid' => $userid, 'rawgrade' => null]];
+    }
+    trackedvideo_grade_item_update($trackedvideo, $grades ?: null);
+}
+
+/**
+ * A new maximum grade: the grades are worked out again from the viewing data (they are a share of the maximum).
+ *
+ * @param stdClass $course Course.
+ * @param stdClass|cm_info $cm Course module.
+ * @param float $oldmin Old minimum grade.
+ * @param float $oldmax Old maximum grade.
+ * @param float $newmin New minimum grade.
+ * @param float $newmax New maximum grade.
+ * @return bool
+ */
+function trackedvideo_rescale_activity_grades($course, $cm, $oldmin, $oldmax, $newmin, $newmax) {
+    global $DB;
+    $trackedvideo = $DB->get_record('trackedvideo', ['id' => $cm->instance], '*', MUST_EXIST);
+    $trackedvideo->cmidnumber = $cm->idnumber;
+    trackedvideo_update_grades($trackedvideo);
+    return true;
+}
+
+/**
+ * Delete the grades of every tracked video in a course (course reset).
+ *
+ * @param int $courseid Course id.
+ * @param string $type Unused.
+ */
+function trackedvideo_reset_gradebook($courseid, $type = '') {
+    global $DB;
+    $sql = "SELECT t.*, cm.idnumber AS cmidnumber
+              FROM {trackedvideo} t
+              JOIN {course_modules} cm ON cm.instance = t.id
+              JOIN {modules} m ON m.id = cm.module AND m.name = 'trackedvideo'
+             WHERE t.course = ?";
+    foreach ($DB->get_records_sql($sql, [$courseid]) as $trackedvideo) {
+        trackedvideo_grade_item_update($trackedvideo, 'reset');
+    }
 }

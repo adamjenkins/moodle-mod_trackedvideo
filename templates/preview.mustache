@@ -30,6 +30,7 @@
         "discardedcount": 2,
         "hasplayer": true,
         "src": "https://player.vimeo.com/video/123",
+        "provider": "vimeo",
         "title": "Week 3 lecture",
         "allow": "autoplay; fullscreen; picture-in-picture",
         "referrerpolicy": "",
@@ -42,4 +43,5 @@
     {{#discarded}}
     <p class="text-muted small mt-2 mb-0">{{#str}}embeddiscarded, mod_trackedvideo, {{discardedcount}}{{/str}}</p>
     {{/discarded}}
+    <p class="small mt-2 mb-0" data-region="durationnote" aria-live="polite"></p>
 </div>

@@ -16,8 +16,9 @@
 /**
  * Sends a heartbeat while the activity page is open, so the server can credit time on the page.
  *
- * The page sends only its session token and a sequence number; the server decides how much time to
- * credit. Nothing here looks at the embedded player.
+ * The page sends its session token and a sequence number; the server decides how much time to credit. For a
+ * YouTube or Vimeo player, each heartbeat also carries the ranges of the video played since the previous one
+ * (mod_trackedvideo/playback), and the server credits them within what the time on the page allows.
  *
  * @module     mod_trackedvideo/tracker
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -26,6 +27,7 @@
 
 import Ajax from 'core/ajax';
 import {getString} from 'core/str';
+import {watch} from 'mod_trackedvideo/playback';
 
 /** @type {number} Course module id. */
 let cmid = 0;
@@ -43,6 +45,10 @@ let busy = false;
 let wasmet = null;
 /** @type {?number} Minutes shown at the last update. */
 let shownminutes = null;
+/** @type {?number} Watched percentage shown at the last update. */
+let shownpercent = null;
+/** @type {?Object} Playback recorder, null when the video does not report playback. */
+let recorder = null;
 
 /** @type {number} Milliseconds after which a request counts as failed, so a hung request cannot stop the heartbeat. */
 const REQUEST_TIMEOUT = 20000;
@@ -78,16 +84,21 @@ const update = async(result) => {
         text.textContent = await getString('progresstext', 'mod_trackedvideo', {minutes, required});
         shownminutes = minutes;
     }
-    if (result.met !== wasmet) {
+    const watched = root.querySelector('[data-region="watchedtext"]');
+    if (watched && result.tracksplayback && result.watchedpercent !== shownpercent) {
+        watched.textContent = await getString('watchedtext', 'mod_trackedvideo', result.watchedpercent);
+        shownpercent = result.watchedpercent;
+    }
+    if (result.complete !== wasmet) {
         const status = root.querySelector('[data-region="status"]');
         if (status) {
-            status.textContent = await getString(result.met ? 'statuscomplete' : 'statusincomplete', 'mod_trackedvideo');
+            status.textContent = await getString(result.complete ? 'statuscomplete' : 'statusincomplete', 'mod_trackedvideo');
         }
         const announce = root.querySelector('[data-region="announce"]');
-        if (announce && result.met && wasmet === false) {
+        if (announce && result.complete && wasmet === false) {
             announce.textContent = await getString('requirementmet', 'mod_trackedvideo');
         }
-        wasmet = result.met;
+        wasmet = result.complete;
     }
 };
 
@@ -123,8 +134,27 @@ const beat = async() => {
             return;
         }
         seq += 1;
-        const result = await call('mod_trackedvideo_heartbeat', {cmid, token, seq});
+        const ranges = recorder ? recorder.take() : [];
+        let result;
+        try {
+            result = await call('mod_trackedvideo_heartbeat', {
+                cmid, token, seq, ranges, duration: playerDuration(), position: playerPosition(),
+            });
+        } catch (e) {
+            // Not sent (or the answer was lost): send the ranges again with the next heartbeat.
+            if (recorder) {
+                recorder.restore(ranges);
+            }
+            throw e;
+        }
+        if (result.status === 'busy' && recorder) {
+            recorder.restore(ranges);
+        }
         if (result.status === 'restart') {
+            // Playback from the ended session is not carried into a new one.
+            if (recorder) {
+                recorder.discard();
+            }
             token = null;
             await start();
             return;
@@ -136,6 +166,20 @@ const beat = async() => {
         busy = false;
     }
 };
+
+/**
+ * The video length the player reports, 0 when unknown.
+ *
+ * @returns {number}
+ */
+const playerDuration = () => (recorder ? recorder.duration() : 0);
+
+/**
+ * The player's position in seconds, -1 when unknown (the video has not been started).
+ *
+ * @returns {number}
+ */
+const playerPosition = () => (recorder ? recorder.position() : -1);
 
 /**
  * Try a last heartbeat as the page goes away. It may not arrive: the server never relies on it.
@@ -151,7 +195,9 @@ const farewell = () => {
     seq += 1;
     const url = M.cfg.wwwroot + '/lib/ajax/service.php?sesskey=' + encodeURIComponent(M.cfg.sesskey) +
         '&info=mod_trackedvideo_heartbeat';
-    const body = JSON.stringify([{index: 0, methodname: 'mod_trackedvideo_heartbeat', args: {cmid, token, seq}}]);
+    const ranges = recorder ? recorder.take() : [];
+    const args = {cmid, token, seq, ranges, duration: playerDuration(), position: playerPosition()};
+    const body = JSON.stringify([{index: 0, methodname: 'mod_trackedvideo_heartbeat', args}]);
     navigator.sendBeacon(url, new Blob([body], {type: 'application/json'}));
     token = null;
 };
@@ -161,10 +207,19 @@ const farewell = () => {
  *
  * @param {number} coursemoduleid Course module id.
  * @param {number} intervalseconds Seconds between heartbeats.
+ * @param {string} provider Player API to read playback from: 'youtube', 'vimeo', or '' for none.
  */
-export const init = (coursemoduleid, intervalseconds) => {
+export const init = (coursemoduleid, intervalseconds, provider) => {
     cmid = coursemoduleid;
     intervalms = Math.max(5, intervalseconds) * 1000;
+    const iframe = document.querySelector('[data-region="mod-trackedvideo"] iframe[data-region="player"]');
+    if (provider && iframe) {
+        // If the player API cannot be loaded (blocked, offline), only the time on the page is counted.
+        watch(iframe, provider).then((r) => {
+            recorder = r;
+            return r;
+        }).catch(() => null);
+    }
     const run = async() => {
         await start();
         if (timer === null) {

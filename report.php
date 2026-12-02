@@ -110,6 +110,10 @@ echo $OUTPUT->header();
 echo $OUTPUT->heading(format_string($trackedvideo->name, true, ['context' => $context]));
 echo $OUTPUT->heading(get_string('report', 'mod_trackedvideo'), 3);
 echo html_writer::tag('p', get_string('pagetimeexplained', 'mod_trackedvideo'), ['class' => 'text-muted']);
+if (\mod_trackedvideo\local\playback::tracks_playback($trackedvideo)) {
+    echo html_writer::tag('p', get_string('watchedexplained', 'mod_trackedvideo'), ['class' => 'text-muted']);
+    echo html_writer::tag('p', get_string('checkexplained', 'mod_trackedvideo'), ['class' => 'text-muted']);
+}
 if (!tracker::has_player($trackedvideo)) {
     $parsed = \mod_trackedvideo\local\embed::parse((string)$trackedvideo->embedcode);
     echo $OUTPUT->notification(

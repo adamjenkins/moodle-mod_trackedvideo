@@ -65,6 +65,18 @@ final class external_test extends \advanced_testcase {
         $this->assertSame('ok', $beat['status']);
         $this->assertSame(15, $beat['totalseconds']);
         $this->assertFalse($beat['met']);
+        $this->assertTrue($beat['tracksplayback']);
+        $this->assertSame(0, $beat['watchedpercent']);
+
+        // Played ranges: 27 seconds of the 45-minute video is 1%; the page allows 2 x 15 + 5 seconds.
+        $clock->bump(15);
+        $beat = external_api::clean_returnvalue(
+            heartbeat::execute_returns(),
+            heartbeat::execute((int)$this->instance->cmid, $start['token'], 2, [['start' => 0, 'end' => 27]], 2700)
+        );
+        $this->assertSame('ok', $beat['status']);
+        $this->assertSame(1, $beat['watchedpercent']);
+        $this->assertFalse($beat['complete']);
     }
 
     /**

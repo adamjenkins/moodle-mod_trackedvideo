@@ -16,6 +16,11 @@
         <FIELD NAME="requiredseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Time on the page that meets the requirement"/>
         <FIELD NAME="showprogress" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false"/>
         <FIELD NAME="completionrequiredtime" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Custom completion rule: the required time has been spent on the page"/>
+        <FIELD NAME="completionwatchpercent" TYPE="int" LENGTH="3" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Custom completion rule: percentage of the video that must be watched, 0 when off"/>
+        <FIELD NAME="grade" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Maximum grade (points), 0 for no grade"/>
+        <FIELD NAME="grademethod" TYPE="int" LENGTH="2" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="0: the grade is the share watched; 1: the grade comes from the grade steps"/>
+        <FIELD NAME="gradesteps" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Grade steps as JSON: [seconds watched, percent of the grade] pairs"/>
+        <FIELD NAME="playerseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Exact video length reported by the player, 0 if not known yet"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
@@ -34,6 +39,12 @@
         <FIELD NAME="totalseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="creditedto" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Server time up to which time has been credited, shared by all the user's open pages"/>
         <FIELD NAME="timereached" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="When the total first met the requirement"/>
+        <FIELD NAME="watchedmap" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Seconds of the video played, one bit per second, base64"/>
+        <FIELD NAME="watchedseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Distinct seconds of the video played (bits set in watchedmap)"/>
+        <FIELD NAME="playedseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Playback accepted, repeats included"/>
+        <FIELD NAME="excessseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Playback reported beyond what the time on the page allows; not credited"/>
+        <FIELD NAME="timewatched" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="When the watched percentage first met the completion rule"/>
+        <FIELD NAME="lastposition" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Last position in the video, in seconds, for resuming (only stored while resuming is enabled)"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Last credited update"/>
       </FIELDS>

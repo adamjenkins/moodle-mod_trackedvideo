@@ -1,0 +1,103 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Upgrade steps for mod_trackedvideo.
+ *
+ * @package    mod_trackedvideo
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/**
+ * Upgrade the plugin.
+ *
+ * @param int $oldversion The version being upgraded from.
+ * @return bool
+ */
+function xmldb_trackedvideo_upgrade($oldversion) {
+    global $DB;
+    $dbman = $DB->get_manager();
+
+    if ($oldversion < 2026120101) {
+        // Playback tracking (YouTube and Vimeo), the watched-percentage completion rule and the grade.
+        // Each field is added only if missing, so the step can run again after a failure halfway (MariaDB DDL is
+        // not transactional).
+        $table = new xmldb_table('trackedvideo');
+        $fields = [
+            new xmldb_field(
+                'completionwatchpercent',
+                XMLDB_TYPE_INTEGER,
+                '3',
+                null,
+                XMLDB_NOTNULL,
+                null,
+                '0',
+                'completionrequiredtime'
+            ),
+            new xmldb_field('grade', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'completionwatchpercent'),
+            new xmldb_field('playerseconds', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'grade'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        $table = new xmldb_table('trackedvideo_progress');
+        $fields = [
+            new xmldb_field('watchedmap', XMLDB_TYPE_TEXT, null, null, null, null, null, 'timereached'),
+            new xmldb_field('watchedseconds', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'watchedmap'),
+            new xmldb_field('playedseconds', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'watchedseconds'),
+            new xmldb_field('excessseconds', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'playedseconds'),
+            new xmldb_field('timewatched', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'excessseconds'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        upgrade_mod_savepoint(true, 2026120101, 'trackedvideo');
+    }
+
+    if ($oldversion < 2026120102) {
+        // Resume where the learner left off.
+        $table = new xmldb_table('trackedvideo_progress');
+        $field = new xmldb_field('lastposition', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'timewatched');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026120102, 'trackedvideo');
+    }
+
+    if ($oldversion < 2026120200) {
+        // Grade steps: "watched at least N minutes gives P% of the grade".
+        $table = new xmldb_table('trackedvideo');
+        $fields = [
+            new xmldb_field('grademethod', XMLDB_TYPE_INTEGER, '2', null, XMLDB_NOTNULL, null, '0', 'grade'),
+            new xmldb_field('gradesteps', XMLDB_TYPE_TEXT, null, null, null, null, null, 'grademethod'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026120200, 'trackedvideo');
+    }
+
+    return true;
+}

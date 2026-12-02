@@ -18,6 +18,7 @@ namespace mod_trackedvideo\external;
 
 use core_external\external_api;
 use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use mod_trackedvideo\local\tracker;
@@ -25,7 +26,9 @@ use mod_trackedvideo\local\tracker;
 /**
  * mod_trackedvideo_heartbeat: the page is still open; credit the time since the last heartbeat.
  *
- * The client sends only its session token and a sequence number: no totals and no intervals.
+ * The client sends its session token and a sequence number, and for a YouTube or Vimeo player the ranges of
+ * the video played since its previous heartbeat. It sends no totals and no intervals: the server decides what
+ * is credited.
  *
  * @package    mod_trackedvideo
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -42,6 +45,22 @@ class heartbeat extends external_api {
             'cmid' => new external_value(PARAM_INT, 'Course module id'),
             'token' => new external_value(PARAM_ALPHANUM, 'Session token from mod_trackedvideo_start_session'),
             'seq' => new external_value(PARAM_INT, 'Sequence number, 1 for the first heartbeat of a session'),
+            'ranges' => new external_multiple_structure(
+                new external_single_structure([
+                    'start' => new external_value(PARAM_INT, 'First second played'),
+                    'end' => new external_value(PARAM_INT, 'Second after the last one played'),
+                ]),
+                'Ranges of the video played since the previous heartbeat',
+                VALUE_DEFAULT,
+                []
+            ),
+            'duration' => new external_value(
+                PARAM_INT,
+                'Video length reported by the player, in seconds; 0 if unknown',
+                VALUE_DEFAULT,
+                0
+            ),
+            'position' => new external_value(PARAM_INT, 'The player\'s position in seconds; -1 if unknown', VALUE_DEFAULT, -1),
         ]);
     }
 
@@ -51,16 +70,42 @@ class heartbeat extends external_api {
      * @param int $cmid Course module id.
      * @param string $token Session token.
      * @param int $seq Sequence number.
+     * @param array $ranges Ranges played: start, end (seconds).
+     * @param int $duration Video length reported by the player.
+     * @param int $position The player's position.
      * @return array
      */
-    public static function execute(int $cmid, string $token, int $seq): array {
+    public static function execute(
+        int $cmid,
+        string $token,
+        int $seq,
+        array $ranges = [],
+        int $duration = 0,
+        int $position = -1
+    ): array {
         global $USER;
         $params = self::validate_parameters(
             self::execute_parameters(),
-            ['cmid' => $cmid, 'token' => $token, 'seq' => $seq]
+            [
+                'cmid' => $cmid,
+                'token' => $token,
+                'seq' => $seq,
+                'ranges' => $ranges,
+                'duration' => $duration,
+                'position' => $position,
+            ]
         );
         [$trackedvideo, $cm] = access::require_trackable($params['cmid']);
-        $result = tracker::heartbeat($trackedvideo, $cm, (int)$USER->id, $params['token'], max(0, $params['seq']));
+        $result = tracker::heartbeat(
+            $trackedvideo,
+            $cm,
+            (int)$USER->id,
+            $params['token'],
+            max(0, $params['seq']),
+            $params['ranges'],
+            max(0, $params['duration']),
+            max(-1, $params['position'])
+        );
         return ['status' => $result['status']] + access::progress_for_return($result['progress']);
     }
 

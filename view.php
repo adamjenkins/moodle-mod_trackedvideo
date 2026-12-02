@@ -46,6 +46,7 @@ if ($tracked && \mod_trackedvideo\local\tracker::has_player($trackedvideo)) {
     $PAGE->requires->js_call_amd('mod_trackedvideo/tracker', 'init', [
         (int)$cm->id,
         \mod_trackedvideo\local\tracker::HEARTBEAT_SECONDS,
+        \mod_trackedvideo\local\embed::parse((string)$trackedvideo->embedcode)['provider'],
     ]);
 }
 

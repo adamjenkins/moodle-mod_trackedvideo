@@ -22,6 +22,7 @@
     Context variables required for this template:
     * hasplayer - whether the embed code can be used
     * src - https URL on an allowed host
+    * provider - player API the page reads playback from: youtube, vimeo, or empty
     * title - accessible title of the iframe
     * allow - permissions policy features
     * referrerpolicy - optional referrer policy
@@ -32,6 +33,7 @@
     {
         "hasplayer": true,
         "src": "https://www.youtube-nocookie.com/embed/abc123",
+        "provider": "youtube",
         "title": "Week 3 lecture",
         "allow": "autoplay; encrypted-media; fullscreen; picture-in-picture",
         "referrerpolicy": "strict-origin-when-cross-origin",
@@ -42,7 +44,7 @@
 <div class="mod-trackedvideo-player">
 {{#hasplayer}}
     <div class="ratio" style="--bs-aspect-ratio: {{ratio}}%;">
-        <iframe src="{{src}}" title="{{title}}" allow="{{allow}}" allowfullscreen{{#referrerpolicy}} referrerpolicy="{{referrerpolicy}}"{{/referrerpolicy}}></iframe>
+        <iframe data-region="player" data-provider="{{provider}}" src="{{src}}" title="{{title}}" allow="{{allow}}" allowfullscreen{{#referrerpolicy}} referrerpolicy="{{referrerpolicy}}"{{/referrerpolicy}}></iframe>
     </div>
 {{/hasplayer}}
 {{^hasplayer}}

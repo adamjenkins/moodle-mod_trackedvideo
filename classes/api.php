@@ -38,7 +38,11 @@ class api {
      * @param int $userid User id.
      * @return \stdClass|null Null when the course module is not a tracked video; otherwise an object with
      *     totalseconds (int), requiredseconds (int), met (bool), timereached (int|null: when the requirement
-     *     was first met) and lastupdate (int|null: the last credited update).
+     *     was first met), lastupdate (int|null: the last credited update), and the playback fields
+     *     tracksplayback (bool: the video is a YouTube or Vimeo player), watchedseconds (int: distinct seconds
+     *     played), watchedpercent (int), watchmet (bool), timewatched (int|null), playedseconds (int: playback
+     *     credited, repeats included), excessseconds (int: playback reported beyond the time on the page, not
+     *     credited) and complete (bool: every completion rule that is on is met).
      */
     public static function get_progress(int $cmid, int $userid): ?\stdClass {
         global $DB;
@@ -46,7 +50,7 @@ class api {
         if (!$cm) {
             return null;
         }
-        $trackedvideo = $DB->get_record('trackedvideo', ['id' => $cm->instance], 'id, requiredseconds', IGNORE_MISSING);
+        $trackedvideo = $DB->get_record('trackedvideo', ['id' => $cm->instance], '*', IGNORE_MISSING);
         if (!$trackedvideo) {
             return null;
         }

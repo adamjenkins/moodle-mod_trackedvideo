@@ -1,12 +1,17 @@
 # Tracked video (mod_trackedvideo)
 
 A Moodle activity that shows an embedded video (the iframe from your video provider) and records
-how long each learner has the activity page open. Once a learner's time reaches the required
-viewing time, the activity is marked complete automatically through Moodle's standard activity
-completion, so course completion, availability conditions and other plugins can use it.
+how long each learner has the activity page open. For **YouTube and Vimeo** videos it also records
+which parts of the video each learner plays. The activity is marked complete automatically through
+Moodle's standard activity completion (a share of the video watched, the required time on the page,
+or both), so course completion, availability conditions and other plugins can use it, and it can
+give a grade for the share of the video watched or in steps for the minutes watched.
 
-**What is measured is page time, not playback.** Time counts while the page is open, whether the
-video is playing, paused or never started. Nothing inspects the player.
+**Two measures.** *Page time* counts while the page is open, whether the video plays or not; it
+works for any host. *Watched (%)* is the share of the video played, each second counted once; it
+needs a player that reports playback (YouTube, Vimeo). Page time also bounds what the player may
+report: playback reported beyond the time the page was open is not counted, and the viewing report
+notes it for the teacher to look at.
 
 ## For teachers
 
@@ -17,9 +22,22 @@ video is playing, paused or never started. Nothing inspects the player.
   are kept; other code such as wrappers or scripts is discarded. The address must be on a host the
   administrator allows, or the form says which host is not allowed.
 - New activities use the completion rule "Spend the required viewing time on the activity page"
-  (unless the course or site has completion defaults for this activity type).
-- **Viewing report** (in the activity's menu): each learner's viewing time (page time), the required
-  time, completion status (with overrides) and last update, including learners with no time yet.
+  (unless the course or site has completion defaults for this activity type). For YouTube and Vimeo
+  videos, "Watch at least this percentage of the video" is also available (with a recording duration).
+- **Grade** (optional, points only): the share of the video watched, as points; for videos from other
+  hosts, the viewing time as a share of the required time. It needs the recording duration for
+  YouTube and Vimeo videos, because the share watched is measured against it (the player's exact
+  length replaces it when the two are within a minute). Or, with **Grade by** set to grade steps, a
+  share of the grade for each number of minutes watched, the highest step reached counting (for
+  example: 5 minutes or more, 50%; 10 minutes or more, 100%); for other hosts the minutes are the
+  time on the page. The Grade section is in the activity settings. Grade-based completion works as
+  usual.
+- **Viewing report** (in the activity's menu): each learner's viewing time (page time), for YouTube and
+  Vimeo the share watched and a **Check** note, the required time, completion status (with overrides)
+  and last update, including learners with no time yet. *Check* notes playback reported beyond the
+  time the page was open or past the end of the video, or a long time on the page with no playback reported. Both have ordinary
+  causes (an extension blocking the player's reports, a dropped connection); a note is a reason to
+  look, not a conclusion.
   Filter by group and completion status; download as CSV. Teachers with the capability can reset
   one learner's time, or everyone's.
 - Changing the video or the required time keeps existing time. Learners who already met the
@@ -43,6 +61,31 @@ is `www.youtube.com`, `www.youtube-nocookie.com` and `player.vimeo.com`. Removin
 videos from showing on existing activities. Also check that the provider allows framing by your
 site and that your site's Content-Security-Policy (if any) allows the host in `frame-src`.
 
+**YouTube and Vimeo features** (same page), each on by default and each can be switched off:
+
+- *Read the video length automatically*: the preview in the activity settings reports the video's length and
+  fills an empty recording duration (a typed duration is never replaced).
+- *Continue where learners left off*: a returning learner's video starts where they left off (YouTube's
+  `start` parameter, Vimeo's `#t=`), unless they were within 15 seconds of the end or 10 of the start. While
+  off, positions are not recorded.
+- *Show watched parts in the viewing report*: a bar per learner across the video's length, watched parts
+  filled and skipped parts as gaps (text for screen readers, time ranges in the CSV).
+
+## How playback is counted (YouTube and Vimeo)
+
+- The page loads the provider's player library (`https://www.youtube.com/iframe_api`, or
+  `https://player.vimeo.com/api/player.js` through RequireJS) and reads the player's position about
+  once a second. A forward move no larger than the time since the last reading allows at up to 2x
+  speed counts as played; a larger jump is a seek and counts nothing. For YouTube the iframe address
+  gets `enablejsapi=1` and the site's origin.
+- The played ranges (whole seconds) go to the server with the next heartbeat. The server keeps one
+  bit per second of the video, so replays count once. One heartbeat may credit at most twice the
+  seconds since the previous heartbeat of that page (capped at 75, as page time is) plus 5; the rest
+  is not credited and is added up as *excess*, shown in the report's Check column from one minute.
+- If the player library cannot load (blocked, offline), only page time is counted for that visit.
+- The share watched is measured against the teacher's recording duration, or the player's exact
+  length when it is within a minute of it; a learner's browser cannot set the length on its own.
+
 ## How time is counted
 
 - The page starts a session and sends a heartbeat every 15 seconds. The server credits the time
@@ -62,7 +105,9 @@ site and that your site's Content-Security-Policy (if any) allows the host in `f
 ## For developers
 
 - `\mod_trackedvideo\api::get_progress(int $cmid, int $userid): ?stdClass` returns `totalseconds`,
-  `requiredseconds`, `met`, `timereached` and `lastupdate` (null if the cm is not a tracked video).
+  `requiredseconds`, `met`, `timereached` and `lastupdate` (null if the cm is not a tracked video), and the
+  playback fields `tracksplayback`, `watchedseconds`, `watchedpercent`, `watchmet`, `timewatched`,
+  `playedseconds`, `excessseconds`, `lastposition` and `complete` (every completion rule that is on is met).
 - `\mod_trackedvideo\event\viewing_requirement_met` fires once per learner when the requirement is
   first met (`relateduserid`, `other.totalseconds`, `other.requiredseconds`), followed by core's
   `course_module_completion_updated` when the completion rule is in use.

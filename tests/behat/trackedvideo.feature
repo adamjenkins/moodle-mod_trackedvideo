@@ -33,7 +33,7 @@ Feature: Show an embedded video, record time on the page and report it
     And I should see "Videos from evil.example are not allowed on this site."
     And I set the field "Video embed code" to "<div><iframe src='https://www.youtube-nocookie.com/embed/abc123' title='Week 3 recording' onload='alert(1)'></iframe></div><script>alert(2)</script>"
     And I press "Preview video"
-    And "iframe[src='https://www.youtube-nocookie.com/embed/abc123'][title='Week 3 recording']" "css_element" should exist
+    And "iframe[src^='https://www.youtube-nocookie.com/embed/abc123?enablejsapi=1'][title='Week 3 recording']" "css_element" should exist
     And "iframe[onload]" "css_element" should not exist
     And I should see "Other code in the embed code (2 element(s)"
     And I set the field "Required viewing time (minutes)" to "1.5"
@@ -41,9 +41,38 @@ Feature: Show an embedded video, record time on the page and report it
     And I should see "Enter a whole number of minutes from 0 to 10080."
     And I set the field "Required viewing time (minutes)" to "45"
     And I press "Save and display"
-    And "iframe[src='https://www.youtube-nocookie.com/embed/abc123'][title='Week 3 recording']" "css_element" should exist
+    And "iframe[src^='https://www.youtube-nocookie.com/embed/abc123?enablejsapi=1'][title='Week 3 recording']" "css_element" should exist
     And I should see "Your time on this page is not recorded"
     And I should not see "Viewing time:"
+
+  Scenario: A teacher sets a grade with grade steps for the minutes watched
+    Given I log in as "teacher1"
+    When I add a "trackedvideo" activity to course "Course 1" section "1" and I fill the form with:
+      | Name                            | Graded clip                                                                        |
+      | Video embed code                | <iframe src='https://www.youtube-nocookie.com/embed/abc123' title='Clip'></iframe> |
+      | Recording duration (minutes)    | 20                                                                                 |
+      | Required viewing time (minutes) | 10                                                                                 |
+      | grade[modgrade_type]            | Point                                                                              |
+      | grade[modgrade_point]           | 10                                                                                 |
+      | Grade by                        | Grade steps (minutes watched)                                                      |
+      | gradestepminutes[0]             | 10                                                                                 |
+      | gradesteppercent[0]             | 100                                                                                |
+      | gradestepminutes[1]             | 5                                                                                  |
+      | gradesteppercent[1]             | 100                                                                                |
+    Then I should see "A step with more minutes must give more of the grade than the steps before it."
+    And I set the field "gradesteppercent[1]" to "50"
+    And I press "Save and return to course"
+    And I am on the "Graded clip" "trackedvideo activity editing" page
+    And the following fields match these values:
+      | grade[modgrade_point] | 10                            |
+      | Grade by              | Grade steps (minutes watched) |
+      | gradestepminutes[0]   | 5                             |
+      | gradesteppercent[0]   | 50                            |
+      | gradestepminutes[1]   | 10                            |
+      | gradesteppercent[1]   | 100                           |
+      | gradestepminutes[2]   |                               |
+    And I am on the "Course 1" "grades > Grader report > View" page
+    And I should see "Graded clip"
 
   Scenario: A teacher without the manage capability keeps the embed code but can change other settings
     Given the following "activities" exist:
@@ -93,7 +122,8 @@ Feature: Show an embedded video, record time on the page and report it
     When I am on the "Short clip" "trackedvideo activity" page logged in as "student1"
     Then I should see "Viewing time: 0 of 1 minutes"
     And I should see "Incomplete" in the "[data-region='status']" "css_element"
-    And I should see "This activity records how long you have this page open"
+    And I should see "Watched: 0% of the video"
+    And I should see "This activity records which parts of the video you play, and how long you have this page open"
     And I wait "80" seconds
     And I should see "Viewing time: 1 of 1 minutes"
     And I should see "Complete" in the "[data-region='status']" "css_element"
@@ -105,6 +135,10 @@ Feature: Show an embedded video, record time on the page and report it
     And I am on the "Short clip" "trackedvideo activity" page logged in as "teacher1"
     And I navigate to "Viewing report" in current page administration
     And I should see "Viewing time (page time) is the time each learner has had this activity page open"
+    And I should see "Watched (%) is the share of the video each learner has played"
+    And I should see "Watched (%)" in the "table.generaltable" "css_element"
+    And I should see "Check" in the "table.generaltable" "css_element"
+    And I should see "Watched parts" in the "table.generaltable" "css_element"
     And I should see "Sam Student"
     And I should see "Zoe Zero"
     And "Download" "button" should exist
@@ -147,3 +181,21 @@ Feature: Show an embedded video, record time on the page and report it
     And the focused element is "Continue" "button"
     And I press the enter key
     And I should see "Viewing time reset for 1 user(s)."
+
+  @javascript
+  Scenario: The admin can switch off each YouTube and Vimeo feature
+    Given I log in as "admin"
+    And I navigate to "Plugins > Activity modules > Tracked video" in site administration
+    And I should see "Read the video length automatically"
+    And I should see "Continue where learners left off"
+    And I should see "Show watched parts in the viewing report"
+    And I set the field "Show watched parts in the viewing report" to "0"
+    And I press "Save changes"
+    And I should see "Changes saved"
+    And the following "activities" exist:
+      | activity     | name | course | idnumber |
+      | trackedvideo | Clip | C1     | tv9      |
+    When I am on the "Clip" "trackedvideo activity" page logged in as "teacher1"
+    And I navigate to "Viewing report" in current page administration
+    Then I should see "Watched (%)" in the "table.generaltable" "css_element"
+    And I should not see "Watched parts"

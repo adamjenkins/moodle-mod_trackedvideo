@@ -68,7 +68,13 @@ class view_page implements named_templatable, renderable {
         $context = \context_module::instance($this->cm->id);
         // Plain text: the template escapes it into the iframe's title attribute.
         $name = format_string($this->trackedvideo->name, true, ['context' => $context, 'escape' => false]);
-        $data = embed::export_for_template((string)$this->trackedvideo->embedcode, $name);
+        $progress = $this->tracked ? tracker::get_progress($this->trackedvideo, (int)$USER->id) : null;
+        // Continue from where the learner left off (YouTube and Vimeo, when resuming is enabled).
+        $start = $progress ? \mod_trackedvideo\local\playback::resume_position($this->trackedvideo, $progress->lastposition) : 0;
+        $data = embed::export_for_template((string)$this->trackedvideo->embedcode, $name, $start);
+        $data['resumetext'] = ($start > 0 && $data['hasplayer'] && $data['provider'] !== '')
+            ? get_string('resumingat', 'mod_trackedvideo', \mod_trackedvideo\local\playback::format_time($start))
+            : '';
         if (!$data['hasplayer']) {
             // No video, so no time is counted. Learners get a plain message; teachers who can fix it the reason.
             $data['error'] = has_capability('moodle/course:manageactivities', $context)
@@ -81,11 +87,14 @@ class view_page implements named_templatable, renderable {
         $data['nottracked'] = !$this->tracked && isloggedin() && !isguestuser();
         // Earned time stays visible to a learner even while no video can be shown.
         $data['showprogress'] = $this->tracked && !empty($this->trackedvideo->showprogress);
-        if ($this->tracked) {
-            $progress = tracker::get_progress($this->trackedvideo, (int)$USER->id);
+        if ($progress) {
             $data['progresstext'] = self::progress_text($progress->totalseconds, $progress->requiredseconds);
-            $data['met'] = $progress->met;
+            $data['met'] = $progress->complete;
+            $data['tracksplayback'] = $progress->tracksplayback;
+            $data['watchedtext'] = get_string('watchedtext', 'mod_trackedvideo', $progress->watchedpercent);
         }
+        $data['tracked'] = $data['tracked'] && empty($data['tracksplayback']);
+        $data['trackedplayback'] = $this->tracked && $data['hasplayer'] && !empty($data['tracksplayback']);
         return $data;
     }
 

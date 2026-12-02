@@ -25,7 +25,11 @@
     * nottracked - logged in (not as guest) but not tracked: staff, or "Log in as"
     * showprogress - whether to show the viewing time
     * progresstext - "Viewing time: 10 of 45 minutes"
-    * met - whether the requirement has been met
+    * tracksplayback - whether the video reports playback (YouTube, Vimeo)
+    * watchedtext - "Watched: 34% of the video"
+    * trackedplayback - tracked, and the video reports playback (the notice says so)
+    * met - whether the activity's requirements have been met
+    * resumetext - "The video continues from 12:34, where you left off." or empty
     * hasplayer, src, title, allow, referrerpolicy, ratio, error - see mod_trackedvideo/player
 
     Example context (json):
@@ -35,9 +39,14 @@
         "nottracked": false,
         "showprogress": true,
         "progresstext": "Viewing time: 10 of 45 minutes",
+        "tracksplayback": true,
+        "watchedtext": "Watched: 34% of the video",
+        "trackedplayback": false,
         "met": false,
+        "resumetext": "The video continues from 12:34, where you left off.",
         "hasplayer": true,
         "src": "https://www.youtube-nocookie.com/embed/abc123",
+        "provider": "youtube",
         "title": "Week 3 lecture",
         "allow": "autoplay; encrypted-media; fullscreen; picture-in-picture",
         "referrerpolicy": "",
@@ -47,8 +56,14 @@
 }}
 <div class="mod-trackedvideo" data-region="mod-trackedvideo" data-cmid="{{cmid}}">
     {{> mod_trackedvideo/player }}
+    {{#resumetext}}
+    <p class="small mt-2 mb-0" data-region="resumetext">{{resumetext}}</p>
+    {{/resumetext}}
     {{#showprogress}}
     <div class="mod-trackedvideo-progress d-flex flex-wrap gap-3 mt-3" data-region="progress">
+        {{#tracksplayback}}
+        <span data-region="watchedtext">{{watchedtext}}</span>
+        {{/tracksplayback}}
         <span data-region="progresstext">{{progresstext}}</span>
         <strong data-region="status">{{#met}}{{#str}}statuscomplete, mod_trackedvideo{{/str}}{{/met}}{{^met}}{{#str}}statusincomplete, mod_trackedvideo{{/str}}{{/met}}</strong>
     </div>
@@ -57,6 +72,9 @@
     {{#tracked}}
     <p class="text-muted small mt-3 mb-0">{{#str}}trackingnotice, mod_trackedvideo{{/str}}</p>
     {{/tracked}}
+    {{#trackedplayback}}
+    <p class="text-muted small mt-3 mb-0">{{#str}}trackingnoticeplayback, mod_trackedvideo{{/str}}</p>
+    {{/trackedplayback}}
     {{#nottracked}}
     <p class="text-muted small mt-3 mb-0">{{#str}}nottracked, mod_trackedvideo{{/str}}</p>
     {{/nottracked}}
