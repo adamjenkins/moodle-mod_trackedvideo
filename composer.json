@@ -1,0 +1,20 @@
+{
+    "name": "adamjenkins/moodle-mod_trackedvideo",
+    "description": "Embedded video for Moodle that records what each learner watches, with completion, grades and a viewing report.",
+    "type": "moodle-mod",
+    "license": "GPL-3.0-or-later",
+    "authors": [
+        {
+            "name": "Adam Jenkins",
+            "email": "adam@wisecat.net"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/adamjenkins/moodle-mod_trackedvideo/issues",
+        "source": "https://github.com/adamjenkins/moodle-mod_trackedvideo"
+    },
+    "require": {
+        "moodle/moodle": ">=5.2 <5.4",
+        "moodle/composer-installer": "^1.0"
+    }
+}

@@ -206,21 +206,21 @@ final class playback_test extends \advanced_testcase {
 
         $PAGE->set_url('/mod/trackedvideo/report.php', ['id' => $cm->id]);
         $table = new report_table($tv, $cm, 0, report_table::FILTER_ALL, new \moodle_url('/mod/trackedvideo/report.php'));
-        $this->assertContains('check', $table->get_column_names());
+        $this->assertContains('checknotes', $table->get_column_names());
         $this->assertContains('watchedseconds', $table->get_column_names());
         $row = (object)['excessseconds' => 1775, 'watchedseconds' => 25, 'totalseconds' => 10];
-        $this->assertSame(get_string('checkexcess', 'mod_trackedvideo', '29.6'), $table->col_check($row));
+        $this->assertSame(get_string('checkexcess', 'mod_trackedvideo', '29.6'), $table->col_checknotes($row));
         $this->assertSame('0', $table->col_watchedseconds($row));
 
         $quiet = (object)['excessseconds' => 30, 'watchedseconds' => 25, 'totalseconds' => 10];
-        $this->assertSame('', $table->col_check($quiet));
+        $this->assertSame('', $table->col_checknotes($quiet));
         // Page time is no longer flagged by itself: only time counted in place of playback is.
         $silent = (object)['excessseconds' => 0, 'watchedseconds' => 0, 'totalseconds' => 600];
-        $this->assertSame('', $table->col_check($silent));
+        $this->assertSame('', $table->col_checknotes($silent));
         $fallback = (object)['excessseconds' => 0, 'watchedseconds' => 0, 'fallbackseconds' => 270, 'totalseconds' => 270];
-        $this->assertSame(get_string('checkfallback', 'mod_trackedvideo', '4.5'), $table->col_check($fallback));
+        $this->assertSame(get_string('checkfallback', 'mod_trackedvideo', '4.5'), $table->col_checknotes($fallback));
         $unverified = (object)['excessseconds' => 0, 'watchedseconds' => 0, 'unverifiedseconds' => 90, 'totalseconds' => 0];
-        $this->assertSame(get_string('checkunverified', 'mod_trackedvideo', '1.5'), $table->col_check($unverified));
+        $this->assertSame(get_string('checkunverified', 'mod_trackedvideo', '1.5'), $table->col_checknotes($unverified));
     }
 
     public function test_page_time_stands_in_when_the_player_cannot_report(): void {

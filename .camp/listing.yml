@@ -1,0 +1,20 @@
+# camp listing manifest — descriptive content for your plugin's page.
+# Edit freely and commit; camp ingests this file at each tagged release.
+# Schema: https://camp-registry.org/schema/listing.schema.json
+name: mod_trackedvideo
+summary: 'Shows an embedded video and records how much of it each learner plays (YouTube and Vimeo) or how long the page is open (other hosts), with completion and optional grades.'
+description: |
+  For YouTube and Vimeo videos the activity records which parts of the video
+  each learner plays, counting each second once and checking the player's
+  reports against the time on the page. For other hosts it records how long the
+  activity page is open. Learners continue where they left off.
+
+  The activity completes at a share of the video watched, after a number of
+  minutes, or both, and can give a grade. A viewing report for teachers has
+  sortable columns, a bar of the parts watched, filters and a CSV download.
+  Videos stay with their own hosts; the administrator chooses which are allowed.
+labels:
+  # Required disclosure labels — pick all that apply (RFC §4.7):
+  #   fully-free | freemium | paid-service | external-account
+  #   donation-supported | commercial-support-available
+  - fully-free

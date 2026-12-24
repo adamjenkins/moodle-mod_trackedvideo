@@ -68,6 +68,7 @@ the page is showing on screen.
   video played, repeats included, in video time) and **Full views** (that divided by the video's
   length), and for every host **Visits**. The download adds repeat viewing sessions, minutes played
   again, first and last viewing and last visit.
+  Click a heading to sort by it (all but the recording, the required time and the watched parts).
   Filter by group and completion status; download as CSV. Teachers with the capability can reset
   one learner's time, or everyone's.
 - **Which parts were played** (below the report, YouTube and Vimeo): a bar chart of the average share of

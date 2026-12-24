@@ -1,8 +1,14 @@
 # Changelog
 
-## 0.1.0 (2026120100) - 2026-12-01
+## [0.1.0] - 2026-12-24
 
-- First release (alpha): embedded video from iframe code with an allowed-hosts list and preview, page-time
-  heartbeat, automatic completion on the required viewing time, viewing report with filters, CSV export and
-  reset, a public API and event for other plugins, backup and restore, course reset, privacy provider.
-  Moodle 5.2 and 5.3.
+First release (beta) for Moodle 5.2 and 5.3. Details are in CHANGES.md.
+
+- YouTube and Vimeo videos from a link, or any video from its iframe code, on hosts the administrator allows.
+- YouTube and Vimeo viewing is measured by what the player reports, checked against the time on the page; other hosts by
+  the time on the page.
+- Completion by share watched (65% for new activities) or minutes of viewing time; optional grade by share or in steps.
+- The percentage required can be changed from the report after learners have completed.
+- Learner progress bar with saving status, and resuming where the learner left off.
+- Viewing report with sortable columns, watched parts, a Check column, a chart, filters, CSV and reset.
+- Public API and events, backup and restore, course reset, privacy provider.

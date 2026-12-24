@@ -194,4 +194,86 @@ final class output_test extends \advanced_testcase {
         // A download has no Actions column (out() would end the process here, so the columns are read instead).
         $this->assertNotContains('actions', $table->get_column_names());
     }
+
+    /**
+     * Learner surnames in the order the viewing report lists them.
+     *
+     * @param \stdClass $tv Instance record.
+     * @param \cm_info $cm Course module.
+     * @param string $column Column to sort by.
+     * @param int $direction SORT_ASC or SORT_DESC.
+     * @return string[]
+     */
+    private function report_order(\stdClass $tv, \cm_info $cm, string $column, int $direction): array {
+        $url = new \moodle_url('/mod/trackedvideo/report.php', ['id' => $cm->id]);
+        $table = new report_table($tv, $cm, 0, report_table::FILTER_ALL, $url);
+        $table->set_sortdata([['sortby' => $column, 'sortorder' => $direction]]);
+        $table->setup();
+        $table->query_db(30, false);
+        return array_values(array_map(fn($row) => $row->lastname, $table->rawdata));
+    }
+
+    /**
+     * The report sorts by completion status, full views and the notes in the Check column.
+     */
+    public function test_report_sorts_by_status_full_views_and_check(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('allowedhosts', 'www.youtube-nocookie.com', 'mod_trackedvideo');
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $instance = $this->getDataGenerator()->create_module('trackedvideo', ['course' => $course->id]);
+        $tv = $DB->get_record('trackedvideo', ['id' => $instance->id]);
+        $cm = get_fast_modinfo($course->id)->get_cm($instance->cmid);
+        $PAGE->set_url('/mod/trackedvideo/report.php', ['id' => $cm->id]);
+        // Zane's 30 seconds of excess are below the threshold, so the Check column shows nothing for him.
+        $progress = [
+            'Able' => ['timereached' => 1800000000, 'playedseconds' => 900, 'excessseconds' => 1800],
+            'Moss' => ['playedseconds' => 300, 'fallbackseconds' => 120],
+            'Zane' => ['playedseconds' => 10, 'excessseconds' => 30],
+        ];
+        foreach ($progress as $lastname => $record) {
+            $user = $this->getDataGenerator()->create_and_enrol($course, 'student', ['lastname' => $lastname]);
+            $DB->insert_record('trackedvideo_progress', $record + ['trackedvideoid' => $tv->id, 'userid' => $user->id]);
+        }
+        $this->assertSame(['Moss', 'Zane', 'Able'], $this->report_order($tv, $cm, 'status', SORT_ASC));
+        $this->assertSame(['Able', 'Moss', 'Zane'], $this->report_order($tv, $cm, 'status', SORT_DESC));
+        $this->assertSame(['Zane', 'Moss', 'Able'], $this->report_order($tv, $cm, 'fullviews', SORT_ASC));
+        $this->assertSame(['Able', 'Moss', 'Zane'], $this->report_order($tv, $cm, 'fullviews', SORT_DESC));
+    }
+
+    /**
+     * The report sorts by the longest time the Check column notes.
+     */
+    public function test_report_sorts_by_check_notes(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('allowedhosts', 'www.youtube-nocookie.com', 'mod_trackedvideo');
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $instance = $this->getDataGenerator()->create_module('trackedvideo', ['course' => $course->id]);
+        $tv = $DB->get_record('trackedvideo', ['id' => $instance->id]);
+        $cm = get_fast_modinfo($course->id)->get_cm($instance->cmid);
+        $PAGE->set_url('/mod/trackedvideo/report.php', ['id' => $cm->id]);
+        $this->getDataGenerator()->create_and_enrol($course, 'student', ['lastname' => 'Never']);
+        $progress = [
+            'Able' => ['excessseconds' => 1800, 'fallbackseconds' => 70],
+            'Moss' => ['unverifiedseconds' => 90],
+            'Pine' => ['excessseconds' => 59],
+            'Zane' => ['excessseconds' => 60, 'fallbackseconds' => 120],
+        ];
+        foreach ($progress as $lastname => $record) {
+            $user = $this->getDataGenerator()->create_and_enrol($course, 'student', ['lastname' => $lastname]);
+            $DB->insert_record('trackedvideo_progress', $record + ['trackedvideoid' => $tv->id, 'userid' => $user->id]);
+        }
+        // Never opened it and under a minute are both blank, in name order.
+        $this->assertSame(
+            ['Never', 'Pine', 'Moss', 'Zane', 'Able'],
+            $this->report_order($tv, $cm, 'checknotes', SORT_ASC)
+        );
+        $this->assertSame(
+            ['Able', 'Zane', 'Moss', 'Never', 'Pine'],
+            $this->report_order($tv, $cm, 'checknotes', SORT_DESC)
+        );
+    }
 }

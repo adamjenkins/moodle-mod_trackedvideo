@@ -134,7 +134,8 @@ class report_table extends \core_table\sql_table {
             get_string('lastupdate', 'mod_trackedvideo')
         );
         if ($this->tracksplayback) {
-            $columns[] = 'check';
+            // Not named "check", which is a reserved word in SQL: the name is used to sort.
+            $columns[] = 'checknotes';
             $headers[] = get_string('check', 'mod_trackedvideo');
         }
         if ($this->canreset) {
@@ -148,12 +149,9 @@ class report_table extends \core_table\sql_table {
         $this->define_baseurl($baseurl);
         $this->sortable(true, 'lastname');
         $this->no_sorting('recording');
-        $this->no_sorting('status');
         $this->no_sorting('required');
         $this->no_sorting('actions');
-        $this->no_sorting('check');
         $this->no_sorting('watchedparts');
-        $this->no_sorting('fullviews');
         $this->collapsible(false);
         $this->set_attribute('class', 'generaltable mod-trackedvideo-report');
 
@@ -163,12 +161,25 @@ class report_table extends \core_table\sql_table {
             $groupid,
             true
         );
+        $complete = $this->completionenabled
+            ? 'cmc.completionstate IN (' . COMPLETION_COMPLETE . ', ' . COMPLETION_COMPLETE_PASS . ')'
+            : 'p.timereached IS NOT NULL';
+        // The Check column sorts by the longest time it notes; below the thresholds it is blank and sorts as 0.
+        $noted = fn(string $field, int $from): string => "CASE WHEN p.{$field} >= {$from} THEN p.{$field} ELSE 0 END";
+        $excess = $noted('excessseconds', \mod_trackedvideo\local\playback::FLAG_EXCESS_SECONDS);
+        $fallback = $noted('fallbackseconds', \mod_trackedvideo\local\playback::FLAG_FALLBACK_SECONDS);
+        $unverified = $noted('unverifiedseconds', \mod_trackedvideo\local\playback::FLAG_FALLBACK_SECONDS);
+        $checknotes = "CASE WHEN {$excess} >= {$fallback} AND {$excess} >= {$unverified} THEN {$excess}
+                            WHEN {$fallback} >= {$unverified} THEN {$fallback}
+                            ELSE {$unverified} END";
         $namefields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
         $fields = "u.id, u.id AS userid, {$namefields}, COALESCE(p.totalseconds, 0) AS totalseconds,
                    COALESCE(p.watchedseconds, 0) AS watchedseconds, COALESCE(p.excessseconds, 0) AS excessseconds,
                    COALESCE(p.fallbackseconds, 0) AS fallbackseconds,
                    COALESCE(p.unverifiedseconds, 0) AS unverifiedseconds, COALESCE(p.visits, 0) AS visits,
                    COALESCE(p.views, 0) AS views, COALESCE(p.playedseconds, 0) AS playedseconds,
+                   COALESCE(p.playedseconds, 0) AS fullviews, CASE WHEN {$complete} THEN 1 ELSE 0 END AS status,
+                   {$checknotes} AS checknotes,
                    p.timefirstview, p.timelastview, p.timelastaccess, p.timewatched, p.watchthreshold,
                    p.watchedmap,
                    p.timereached, p.timemodified AS lastupdate, cmc.completionstate, cmc.overrideby";
@@ -178,9 +189,6 @@ class report_table extends \core_table\sql_table {
             LEFT JOIN {course_modules_completion} cmc ON cmc.userid = u.id AND cmc.coursemoduleid = :cmid";
         $params = $enrolparams + ['tvid' => $trackedvideo->id, 'cmid' => $cm->id];
         $where = 'u.deleted = 0';
-        $complete = $this->completionenabled
-            ? 'cmc.completionstate IN (' . COMPLETION_COMPLETE . ', ' . COMPLETION_COMPLETE_PASS . ')'
-            : 'p.timereached IS NOT NULL';
         if ($filter === self::FILTER_COMPLETE) {
             $where .= " AND {$complete}";
         } else if ($filter === self::FILTER_INCOMPLETE) {
@@ -457,7 +465,7 @@ class report_table extends \core_table\sql_table {
      * @param \stdClass $row
      * @return string
      */
-    public function col_check($row) {
+    public function col_checknotes($row) {
         $notes = [];
         if ((int)$row->excessseconds >= \mod_trackedvideo\local\playback::FLAG_EXCESS_SECONDS) {
             $notes[] = get_string('checkexcess', 'mod_trackedvideo', self::minutes((int)$row->excessseconds));
