@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Fixed: replacing the video kept what learners had watched of the old one. The new video starts from zero; viewing
+  time, completion and grades already earned are kept.
+- `api::get_progress()` gives `revision` and `timefullywatched`; new event `video_fully_watched`.
+
 ## [0.1.0] - 2026-12-24
 
 First release (beta) for Moodle 5.2 and 5.3. Details are in CHANGES.md.

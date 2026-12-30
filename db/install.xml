@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/trackedvideo/db" VERSION="20261201" COMMENT="XMLDB file for Moodle mod/trackedvideo"
+<XMLDB PATH="mod/trackedvideo/db" VERSION="20261230" COMMENT="XMLDB file for Moodle mod/trackedvideo"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -21,6 +21,7 @@
         <FIELD NAME="grademethod" TYPE="int" LENGTH="2" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="0: the grade is the share watched; 1: the grade comes from the grade steps"/>
         <FIELD NAME="gradesteps" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Grade steps as JSON: [seconds watched, percent of the grade] pairs"/>
         <FIELD NAME="playerseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Exact video length reported by the player, 0 if not known yet"/>
+        <FIELD NAME="revision" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Which video this is: 1 for the first, one more each time the video is replaced"/>
         <FIELD NAME="playersize" TYPE="char" LENGTH="10" NOTNULL="true" DEFAULT="large" SEQUENCE="false" COMMENT="Player width: small, medium, large or full"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
@@ -48,6 +49,8 @@
         <FIELD NAME="unverifiedseconds" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Seconds of page time while the player could not report playback, recorded but not credited (the fallback was off)"/>
         <FIELD NAME="timewatched" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="When the watched percentage first met the completion rule"/>
         <FIELD NAME="watchthreshold" TYPE="int" LENGTH="3" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The watched percentage the completion rule required when it was met (timewatched)"/>
+        <FIELD NAME="timefullywatched" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="When all of the current video had first been watched; NULL if not, or not known"/>
+        <FIELD NAME="gradefloor" TYPE="int" LENGTH="3" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Share of the grade earned on videos since replaced, in percent; the grade is never less"/>
         <FIELD NAME="lastposition" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Last position in the video, in seconds, for resuming (only stored while resuming is enabled)"/>
         <FIELD NAME="visits" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Visits to the activity page (tracking sessions started)"/>
         <FIELD NAME="views" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Viewing sessions: visits (or returns after an idle spell) in which the player reported playback"/>
@@ -74,6 +77,7 @@
         <FIELD NAME="token" TYPE="char" LENGTH="32" NOTNULL="true" SEQUENCE="false"/>
         <FIELD NAME="lastseq" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Highest heartbeat sequence number accepted"/>
         <FIELD NAME="lastheartbeat" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="revision" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Revision of the video the page shows"/>
         <FIELD NAME="lastplayed" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When this page last reported playback, 0 if never: a viewing session starts on the first, or after an idle spell"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>

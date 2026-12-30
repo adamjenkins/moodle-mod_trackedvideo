@@ -148,5 +148,30 @@ function xmldb_trackedvideo_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120203, 'trackedvideo');
     }
 
+    if ($oldversion < 2026123000) {
+        // Replacing the video, and when all of it was watched. Learners who already have get no time: it is not known.
+        $additions = [
+            'trackedvideo' => [
+                new xmldb_field('revision', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '1', 'playerseconds'),
+            ],
+            'trackedvideo_progress' => [
+                new xmldb_field('timefullywatched', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'watchthreshold'),
+                new xmldb_field('gradefloor', XMLDB_TYPE_INTEGER, '3', null, XMLDB_NOTNULL, null, '0', 'timefullywatched'),
+            ],
+            'trackedvideo_session' => [
+                new xmldb_field('revision', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '1', 'lastheartbeat'),
+            ],
+        ];
+        foreach ($additions as $tablename => $fields) {
+            $table = new xmldb_table($tablename);
+            foreach ($fields as $field) {
+                if (!$dbman->field_exists($table, $field)) {
+                    $dbman->add_field($table, $field);
+                }
+            }
+        }
+        upgrade_mod_savepoint(true, 2026123000, 'trackedvideo');
+    }
+
     return true;
 }

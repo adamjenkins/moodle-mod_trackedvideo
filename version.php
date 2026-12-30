@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'mod_trackedvideo';
-$plugin->version = 2026122400;
+$plugin->version = 2026123000;
 $plugin->requires = 2026042000;
 $plugin->supported = [502, 503];
 $plugin->maturity = MATURITY_BETA;

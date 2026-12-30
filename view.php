@@ -53,6 +53,7 @@ if ($tracked && \mod_trackedvideo\local\tracker::has_player($trackedvideo)) {
             'visibleonly' => playback::enabled(playback::FEATURE_COUNTVISIBLE),
             'fallback' => playback::enabled(playback::FEATURE_PAGEFALLBACK),
         ],
+        (int)$trackedvideo->revision,
     ]);
 }
 

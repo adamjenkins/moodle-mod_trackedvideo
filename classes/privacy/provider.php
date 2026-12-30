@@ -64,6 +64,8 @@ class provider implements
             'unverifiedseconds' => 'privacy:metadata:progress:unverifiedseconds',
             'timewatched' => 'privacy:metadata:progress:timewatched',
             'watchthreshold' => 'privacy:metadata:progress:watchthreshold',
+            'timefullywatched' => 'privacy:metadata:progress:timefullywatched',
+            'gradefloor' => 'privacy:metadata:progress:gradefloor',
             'lastposition' => 'privacy:metadata:progress:lastposition',
             'visits' => 'privacy:metadata:progress:visits',
             'views' => 'privacy:metadata:progress:views',
@@ -78,6 +80,7 @@ class provider implements
             'token' => 'privacy:metadata:session:token',
             'lastseq' => 'privacy:metadata:session:lastseq',
             'lastheartbeat' => 'privacy:metadata:session:lastheartbeat',
+            'revision' => 'privacy:metadata:session:revision',
             'lastplayed' => 'privacy:metadata:session:lastplayed',
             'timecreated' => 'privacy:metadata:session:timecreated',
         ], 'privacy:metadata:session');
@@ -170,6 +173,9 @@ class provider implements
                     'unverifiedseconds' => (int)$progress->unverifiedseconds,
                     'timewatched' => $progress->timewatched ? transform::datetime($progress->timewatched) : null,
                     'watchthreshold' => (int)$progress->watchthreshold,
+                    'timefullywatched' => $progress->timefullywatched
+                        ? transform::datetime($progress->timefullywatched) : null,
+                    'gradefloor' => (int)$progress->gradefloor,
                     'lastposition' => (int)$progress->lastposition,
                     'visits' => (int)$progress->visits,
                     'views' => (int)$progress->views,
@@ -186,6 +192,7 @@ class provider implements
                 $data->sessions[] = (object)[
                     'lastseq' => (int)$session->lastseq,
                     'lastheartbeat' => transform::datetime($session->lastheartbeat),
+                    'revision' => (int)$session->revision,
                     'lastplayed' => $session->lastplayed ? transform::datetime($session->lastplayed) : null,
                     'timecreated' => transform::datetime($session->timecreated),
                 ];

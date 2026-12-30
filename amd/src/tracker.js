@@ -53,7 +53,9 @@ let timer = null;
 let running = false;
 /** @type {number} Heartbeats in a row that could not be sent. */
 let failures = 0;
-/** @type {string} The save status shown: '' (none), 'failed', 'resumed' or 'noplayer'. */
+/** @type {number} Revision of the video this page shows: a session is refused once the video has been replaced. */
+let revision = 1;
+/** @type {string} The save status shown: '' (none), 'failed', 'resumed', 'noplayer' or 'replaced'. */
 let syncshown = '';
 /** @type {number} Milliseconds between heartbeats. */
 let intervalms = 15000;
@@ -197,11 +199,16 @@ const formatTime = (seconds) => {
 
 /**
  * Show a save status: 'failed' (progress could not be saved), 'resumed' (saved again, shown for a while), 'noplayer'
- * (the player cannot report viewing) or '' (nothing to say). A failure outranks the player message.
+ * (the player cannot report viewing), 'replaced' (the page shows a video that was replaced) or '' (nothing to say). A
+ * failure outranks the player message.
  *
  * @param {string} status
  */
 const showSync = async(status) => {
+    if (syncshown === 'replaced') {
+        // Final: only a reload changes it.
+        return;
+    }
     if (status === '' && player === 'failed') {
         status = 'noplayer';
     }
@@ -216,10 +223,11 @@ const showSync = async(status) => {
     const keys = {
         failed: 'syncfailed',
         resumed: 'syncresumed',
+        replaced: 'videoreplaced',
         noplayer: rules.fallback ? 'playerunavailablefallback' : 'playerunavailable',
     };
     region.textContent = status ? await getString(keys[status], 'mod_trackedvideo') : '';
-    region.classList.toggle('text-danger', status === 'failed' || status === 'noplayer');
+    region.classList.toggle('text-danger', ['failed', 'noplayer', 'replaced'].includes(status));
     if (status === 'resumed') {
         window.setTimeout(() => {
             if (syncshown === 'resumed') {
@@ -327,7 +335,13 @@ const updatePlayed = async(root, result) => {
  */
 const start = async() => {
     try {
-        const result = await call('mod_trackedvideo_start_session', {cmid});
+        const result = await call('mod_trackedvideo_start_session', {cmid, revision});
+        if (result.replaced) {
+            // The page shows a video that has been replaced: nothing here counts any more.
+            stop();
+            showSync('replaced');
+            return;
+        }
         token = result.token;
         seq = 0;
         intervalms = Math.max(5, result.intervalseconds) * 1000;
@@ -419,6 +433,15 @@ const schedule = (delay) => {
 };
 
 /**
+ * Send no more heartbeats from this page.
+ */
+const stop = () => {
+    running = false;
+    token = null;
+    schedule(0);
+};
+
+/**
  * Send a heartbeat, then plan the next one.
  */
 const tick = async() => {
@@ -482,9 +505,11 @@ const farewell = () => {
  * @param {string} provider Player API to read playback from: 'youtube', 'vimeo', or '' for none.
  * @param {{visibleonly: boolean, fallback: boolean}} countrules The site's rules: count only while the page is
  *     showing; for YouTube and Vimeo, fall back to the page time when the player cannot be read.
+ * @param {number} videorevision Revision of the video on the page.
  */
-export const init = (coursemoduleid, intervalseconds, provider, countrules) => {
+export const init = (coursemoduleid, intervalseconds, provider, countrules, videorevision) => {
     cmid = coursemoduleid;
+    revision = videorevision || 1;
     intervalms = Math.max(5, intervalseconds) * 1000;
     rules = {
         visibleonly: !!(countrules && countrules.visibleonly),

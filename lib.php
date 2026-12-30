@@ -22,6 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use mod_trackedvideo\local\embed;
 use mod_trackedvideo\local\gradesteps;
 use mod_trackedvideo\local\tracker;
 
@@ -110,7 +111,8 @@ function trackedvideo_add_instance($data, $mform = null) {
 }
 
 /**
- * Update an instance. Existing viewing time is kept; learners who already met the requirement keep it.
+ * Update an instance. Existing viewing time is kept; learners who already met the requirement keep it. When the video is
+ * replaced by another one, what they watched of the old one is cleared (tracker::replace_video()).
  *
  * @param stdClass $data Form data.
  * @param mod_trackedvideo_mod_form|null $mform
@@ -131,15 +133,21 @@ function trackedvideo_update_instance($data, $mform = null) {
     }
     $record->timemodified = time();
     $old = $DB->get_record('trackedvideo', ['id' => $record->id], '*', MUST_EXIST);
-    // Another video: its length is learned again from its player.
-    if (isset($record->embedcode) && $record->embedcode !== (string)$old->embedcode) {
-        $record->playerseconds = 0;
+    // Another video, not the same one with other embed code: what learners watched of the old one no longer counts.
+    $replaced = isset($record->embedcode) && embed::identity($record->embedcode) !== embed::identity((string)$old->embedcode);
+    $transaction = $DB->start_delegated_transaction();
+    if ($replaced) {
+        tracker::replace_video((int)$record->id);
     }
     $DB->update_record('trackedvideo', $record);
+    $transaction->allow_commit();
 
     $trackedvideo = $DB->get_record('trackedvideo', ['id' => $record->id], '*', MUST_EXIST);
     $cm = get_fast_modinfo($trackedvideo->course)->get_cm($data->coursemodule);
     tracker::apply_requirement($trackedvideo, $cm);
+    if (!$replaced) {
+        tracker::apply_length($old, $trackedvideo, $cm);
+    }
     $trackedvideo->cmidnumber = $data->cmidnumber ?? $cm->idnumber;
     trackedvideo_grade_item_update($trackedvideo);
     trackedvideo_update_grades($trackedvideo);

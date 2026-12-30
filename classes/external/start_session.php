@@ -38,6 +38,8 @@ class start_session extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'cmid' => new external_value(PARAM_INT, 'Course module id'),
+            // A page opened before revisions existed sends none: it shows the activity's first video.
+            'revision' => new external_value(PARAM_INT, 'Revision of the video the page shows', VALUE_DEFAULT, 1),
         ]);
     }
 
@@ -45,16 +47,20 @@ class start_session extends external_api {
      * Start the session.
      *
      * @param int $cmid Course module id.
+     * @param int $revision Revision of the video the page shows.
      * @return array
      */
-    public static function execute(int $cmid): array {
+    public static function execute(int $cmid, int $revision = 1): array {
         global $USER;
-        $params = self::validate_parameters(self::execute_parameters(), ['cmid' => $cmid]);
+        $params = self::validate_parameters(self::execute_parameters(), ['cmid' => $cmid, 'revision' => $revision]);
         [$trackedvideo, $cm] = access::require_trackable($params['cmid']);
-        $session = tracker::start_session($trackedvideo, (int)$USER->id);
+        // A page still open on a video that has since been replaced gets no session: it cannot credit the new one.
+        $replaced = $params['revision'] !== (int)$trackedvideo->revision;
+        $token = $replaced ? '' : tracker::start_session($trackedvideo, (int)$USER->id)->token;
         $progress = tracker::get_progress($trackedvideo, (int)$USER->id);
         return [
-            'token' => $session->token,
+            'token' => $token,
+            'replaced' => $replaced,
             'intervalseconds' => tracker::HEARTBEAT_SECONDS,
         ] + access::progress_for_return($progress, $cm, (int)$USER->id);
     }
@@ -66,7 +72,8 @@ class start_session extends external_api {
      */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
-            'token' => new external_value(PARAM_ALPHANUM, 'Session token to send with each heartbeat'),
+            'token' => new external_value(PARAM_ALPHANUM, 'Session token to send with each heartbeat; empty when replaced'),
+            'replaced' => new external_value(PARAM_BOOL, 'The page shows a video that has been replaced: reload it'),
             'intervalseconds' => new external_value(PARAM_INT, 'Seconds between heartbeats'),
         ] + access::progress_structure());
     }

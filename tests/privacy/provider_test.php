@@ -85,10 +85,16 @@ final class provider_test extends provider_testcase {
     }
 
     public function test_export(): void {
+        \core\di::get(\moodle_database::class)->execute(
+            'UPDATE {trackedvideo_progress} SET timefullywatched = 1799999999, gradefloor = 40'
+        );
         $this->export_context_data_for_user((int)$this->users[1]->id, $this->context, 'mod_trackedvideo');
         $data = writer::with_context($this->context)->get_data([]);
         $this->assertSame(15, $data->viewingtime->totalseconds);
+        $this->assertSame(40, $data->viewingtime->gradefloor);
+        $this->assertNotEmpty($data->viewingtime->timefullywatched);
         $this->assertCount(1, $data->sessions);
+        $this->assertSame(1, $data->sessions[0]->revision);
         $this->assertObjectNotHasProperty('token', $data->sessions[0]);
     }
 

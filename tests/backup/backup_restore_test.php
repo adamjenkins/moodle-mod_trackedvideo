@@ -127,6 +127,8 @@ final class backup_restore_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         [$course, $tv, $student] = $this->make_source();
+        $DB->set_field('trackedvideo', 'revision', 3, ['id' => $tv->id]);
+        $DB->execute('UPDATE {trackedvideo_progress} SET timefullywatched = 1799999999, gradefloor = 40');
         $target = $this->getDataGenerator()->create_course(['summary' => '']);
         $this->restore_into($this->backup_course($course, true), $target, true);
 
@@ -138,6 +140,9 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertSame((int)$student->id, (int)$progress->userid);
         $this->assertSame(75, (int)$progress->totalseconds);
         $this->assertNotEmpty($progress->timereached);
+        $this->assertSame(3, (int)$restored->revision);
+        $this->assertSame(1799999999, (int)$progress->timefullywatched);
+        $this->assertSame(40, (int)$progress->gradefloor);
         $this->assertSame(0, $DB->count_records('trackedvideo_session', ['trackedvideoid' => $restored->id]));
     }
 

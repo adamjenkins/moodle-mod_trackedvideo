@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+- Fixed: replacing the video with a different one kept what learners had watched of the old video, so parts of the new
+  video counted as watched. It now starts from zero, and a page still open on the old video says so and stops counting.
+  Viewing time, completion and grades already earned are kept, and the grade can rise with the new video. Other embed
+  code for the same video changes nothing.
+- The settings form says what replacing the video does.
+- For other plugins: `api::get_progress()` also gives `revision` (which video it is) and `timefullywatched` (when the
+  learner reached 100%), and the event `video_fully_watched` is fired at that moment. For learners who had reached 100%
+  before this version the time is unknown and stays empty.
+
 ## 0.1.0 (2026-12-24)
 
 First release (beta), for Moodle 5.2 and 5.3. Nothing was released before it, so this describes the plugin as it is.

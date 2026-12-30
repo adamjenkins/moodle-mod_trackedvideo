@@ -53,6 +53,13 @@ class embed {
     /** @var string Player as wide as the page's content area. */
     public const SIZE_FULL = 'full';
 
+    /** @var string[] Address parameters that change how a player looks or behaves, not which video it shows (lower case). */
+    private const COSMETIC_PARAMETERS = [
+        'autoplay', 'autohide', 'background', 'captions', 'cc_load_policy', 'color', 'controls', 'height', 'hl', 'interactivity',
+        'lang', 'loop', 'muted', 'mute', 'offerviewer', 'playsinline', 'preload', 'quality', 'rel', 'responsive', 'showbrand',
+        'showinfo', 'showtitle', 'size', 'speed', 'start', 'end', 't', 'theme', 'title', 'width',
+    ];
+
     /** @var float Height as a percentage of width when the code gives no usable size (16:9). */
     public const DEFAULT_RATIO = 56.25;
 
@@ -206,6 +213,50 @@ class embed {
         $result['src'] = $checked['src'];
         $result['provider'] = playback::provider($checked['src']);
         return $result;
+    }
+
+    /**
+     * Which video the code shows, for telling another video from the same one with other embed code: the provider and
+     * the video's id for YouTube and Vimeo; for other hosts, the address without the parameters that only change how the
+     * player looks or behaves. The allowed hosts do not matter here.
+     *
+     * @param string $code The pasted code.
+     * @return string '' when the code has no address.
+     */
+    public static function identity(string $code): string {
+        $code = trim($code);
+        if (str_contains($code, '<')) {
+            $result = [];
+            $iframe = self::find_iframe($code, $result);
+            $src = $iframe ? trim($iframe->getAttribute('src')) : '';
+        } else {
+            $src = self::player_link($code, []) ?? $code;
+        }
+        if (str_starts_with($src, '//')) {
+            $src = 'https:' . $src;
+        }
+        $parts = @parse_url($src);
+        if (!$parts || empty($parts['host'])) {
+            return '';
+        }
+        $path = rtrim($parts['path'] ?? '', '/');
+        parse_str($parts['query'] ?? '', $query);
+        $provider = playback::provider($src);
+        if ($provider !== '') {
+            $id = basename($path);
+            // Players of a playlist or a channel's live stream: the video is named by a parameter.
+            $named = ['videoseries' => 'list', 'live_stream' => 'channel'][$id] ?? '';
+            $value = $named !== '' ? ($query[$named] ?? '') : '';
+            return $provider . ':' . $id . (is_string($value) && $value !== '' ? ':' . $value : '');
+        }
+        foreach (array_keys($query) as $name) {
+            if (in_array(strtolower((string)$name), self::COSMETIC_PARAMETERS, true)) {
+                unset($query[$name]);
+            }
+        }
+        ksort($query);
+        $query = http_build_query($query);
+        return strtolower($parts['host']) . $path . ($query !== '' ? '?' . $query : '');
     }
 
     /**

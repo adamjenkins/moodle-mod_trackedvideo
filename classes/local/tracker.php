@@ -18,6 +18,7 @@ namespace mod_trackedvideo\local;
 
 use mod_trackedvideo\event\progress_reset;
 use mod_trackedvideo\event\threshold_changed;
+use mod_trackedvideo\event\video_fully_watched;
 use mod_trackedvideo\event\viewing_requirement_met;
 
 /**
@@ -42,6 +43,10 @@ use mod_trackedvideo\event\viewing_requirement_met;
  *
  * Each page visit starts a session (visits); a visit in which the player reports playback is a viewing session
  * (views), and so is a return to playing after IDLE_SECONDS without any.
+ *
+ * Each activity counts the videos it has had (revision). Replacing the video (replace_video()) clears what learners
+ * watched of the old one and ends their open pages' sessions; a session belongs to the revision its page shows, so a
+ * page still open on the old video credits nothing to the new one.
  *
  * @package    mod_trackedvideo
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -173,6 +178,7 @@ class tracker {
             'token' => random_string(32),
             'lastseq' => 0,
             'lastheartbeat' => $now,
+            'revision' => (int)$trackedvideo->revision,
             'timecreated' => $now,
         ];
         $session->id = $DB->insert_record('trackedvideo_session', $session);
@@ -245,6 +251,8 @@ class tracker {
             'unverifiedseconds' => 0,
             'timewatched' => null,
             'watchthreshold' => 0,
+            'timefullywatched' => null,
+            'gradefloor' => 0,
             'lastposition' => 0,
             'visits' => 0,
             'views' => 0,
@@ -313,11 +321,9 @@ class tracker {
                 'progress' => self::get_progress($trackedvideo, $userid)];
         }
         $tracksplayback = playback::tracks_playback($trackedvideo);
-        if ($tracksplayback && $duration > 0) {
-            self::record_player_length($trackedvideo, $duration);
-        }
         $justmet = false;
         $justwatched = false;
+        $justfull = false;
         $firstbeat = false;
         $gradebefore = null;
         try {
@@ -335,7 +341,24 @@ class tracker {
             $now = self::now();
             // Session and progress move together, or not at all.
             $transaction = $DB->start_delegated_transaction();
+            // The session row is locked first: replace_video() begins by deleting the sessions, so it either waits for
+            // this heartbeat and then clears what it credited, or has already ended this session.
+            $DB->set_field('trackedvideo_session', 'lastseq', $seq, ['id' => $session->id]);
+            if (
+                (int)$session->revision !== (int)$trackedvideo->revision
+                || !$DB->record_exists('trackedvideo_session', ['id' => $session->id])
+            ) {
+                // The page shows a video that has been replaced: nothing it reports is credited.
+                $DB->delete_records('trackedvideo_session', ['id' => $session->id]);
+                $transaction->allow_commit();
+                return ['status' => self::STATUS_RESTART, 'credited' => 0,
+                    'progress' => self::get_progress($trackedvideo, $userid)];
+            }
             $progress = self::progress_record($trackedvideo, $userid, $now);
+            $fullbefore = $tracksplayback && self::fully_watched($progress, $trackedvideo);
+            if ($tracksplayback && $duration > 0) {
+                self::record_player_length($trackedvideo, $duration);
+            }
             $gradebefore = self::grade_percent($trackedvideo, $progress, $tracksplayback);
             $from = max((int)$session->lastheartbeat, (int)$progress->creditedto, $now - self::MAX_CREDIT_SECONDS);
             $credited = max(0, $now - $from);
@@ -419,6 +442,14 @@ class tracker {
                 $progress->watchthreshold = (int)$trackedvideo->completionwatchpercent;
                 $justwatched = true;
             }
+            // Noted only as it happens: a learner who had watched it all before this was recorded has no known time.
+            if (
+                $tracksplayback && !$fullbefore && empty($progress->timefullywatched)
+                && self::fully_watched($progress, $trackedvideo)
+            ) {
+                $progress->timefullywatched = $now;
+                $justfull = true;
+            }
             $DB->update_record('trackedvideo_session', $sessionupdate);
             $DB->update_record('trackedvideo_progress', $progress);
             $transaction->allow_commit();
@@ -428,6 +459,9 @@ class tracker {
 
         if ($justmet) {
             self::trigger_met($trackedvideo, $cm, $userid, (int)$progress->totalseconds);
+        }
+        if ($justfull) {
+            self::trigger_fully_watched($trackedvideo, $cm, $progress);
         }
         $anymet = !empty($progress->timereached) || !empty($progress->timewatched);
         if ($justmet || $justwatched || ($firstbeat && $anymet)) {
@@ -506,6 +540,18 @@ class tracker {
     }
 
     /**
+     * Whether all of the video has been watched, as playback::percent() rounds it (100%). For YouTube and Vimeo videos
+     * only; the caller checks that the video reports playback.
+     *
+     * @param \stdClass $progress Progress record.
+     * @param \stdClass $trackedvideo Instance record.
+     * @return bool
+     */
+    private static function fully_watched(\stdClass $progress, \stdClass $trackedvideo): bool {
+        return playback::percent(self::evidence_seconds($progress, $trackedvideo), playback::length($trackedvideo)) === 100;
+    }
+
+    /**
      * Whether watched seconds meet the watched-percentage rule (false when the rule is off).
      *
      * @param int $watchedseconds Distinct seconds watched.
@@ -519,7 +565,8 @@ class tracker {
 
     /**
      * The percentage the grade is made of: the share of the video watched when the video reports playback;
-     * otherwise the time on the page as a share of the required time.
+     * otherwise the time on the page as a share of the required time. Never less than what the learner had earned when
+     * the video was replaced (gradefloor).
      *
      * @param \stdClass $trackedvideo Instance record.
      * @param \stdClass|null $progress Progress record, or null.
@@ -530,6 +577,18 @@ class tracker {
         if (!$progress) {
             return 0;
         }
+        return max((int)($progress->gradefloor ?? 0), self::earned_percent($trackedvideo, $progress, $tracksplayback));
+    }
+
+    /**
+     * The grade percentage the viewing of the current video gives, whatever was earned before.
+     *
+     * @param \stdClass $trackedvideo Instance record.
+     * @param \stdClass $progress Progress record.
+     * @param bool|null $tracksplayback playback::tracks_playback(), if already known.
+     * @return int 0-100
+     */
+    private static function earned_percent(\stdClass $trackedvideo, \stdClass $progress, ?bool $tracksplayback): int {
         $tracksplayback = $tracksplayback ?? playback::tracks_playback($trackedvideo);
         if ((int)($trackedvideo->grademethod ?? 0) === gradesteps::METHOD_STEPS) {
             $seconds = $tracksplayback ? self::evidence_seconds($progress, $trackedvideo) : (int)$progress->totalseconds;
@@ -618,6 +677,8 @@ class tracker {
             'unverifiedseconds' => $progress ? (int)($progress->unverifiedseconds ?? 0) : 0,
             'watchmet' => $watchmet,
             'timewatched' => $watchedat,
+            'revision' => (int)$trackedvideo->revision,
+            'timefullywatched' => ($progress && !empty($progress->timefullywatched)) ? (int)$progress->timefullywatched : null,
             'playedseconds' => $progress ? (int)($progress->playedseconds ?? 0) : 0,
             'excessseconds' => $progress ? (int)($progress->excessseconds ?? 0) : 0,
             'lastposition' => $progress ? (int)($progress->lastposition ?? 0) : 0,
@@ -731,6 +792,70 @@ class tracker {
             self::update_completion($cm, $trackedvideo, $userid, COMPLETION_COMPLETE);
         }
         return count($marked);
+    }
+
+    /**
+     * The activity's video is replaced by another one: what each learner watched of the old video no longer counts.
+     * Cleared: the parts watched, page time counted in place of playback, the position to resume from and when all of
+     * the video had been watched. Kept: viewing time, visits and the other history, requirements already met (so
+     * completion stays) and, as gradefloor, the share of the grade earned so far. Open pages show the old video: their
+     * sessions end.
+     *
+     * Call inside a transaction, before the new settings are saved and before anything else in it reads these tables.
+     *
+     * @param int $trackedvideoid Instance id.
+     */
+    public static function replace_video(int $trackedvideoid): void {
+        global $DB;
+        // Sessions first: this waits for the heartbeats being credited, which hold their session's row (heartbeat()).
+        $DB->delete_records('trackedvideo_session', ['trackedvideoid' => $trackedvideoid]);
+        $old = $DB->get_record('trackedvideo', ['id' => $trackedvideoid], '*', MUST_EXIST);
+        // The new video's length is learned from its own player.
+        $DB->execute('UPDATE {trackedvideo} SET revision = revision + 1, playerseconds = 0 WHERE id = ?', [$trackedvideoid]);
+        if ((int)$old->grade > 0) {
+            $tracksplayback = playback::tracks_playback($old);
+            foreach ($DB->get_records('trackedvideo_progress', ['trackedvideoid' => $trackedvideoid]) as $progress) {
+                $floor = self::grade_percent($old, $progress, $tracksplayback);
+                if ($floor > (int)$progress->gradefloor) {
+                    $DB->set_field('trackedvideo_progress', 'gradefloor', $floor, ['id' => $progress->id]);
+                }
+            }
+        }
+        $DB->execute(
+            'UPDATE {trackedvideo_progress}
+                SET watchedmap = NULL, watchedseconds = 0, fallbackseconds = 0, lastposition = 0, timefullywatched = NULL
+              WHERE trackedvideoid = ?',
+            [$trackedvideoid]
+        );
+    }
+
+    /**
+     * After the length of the same video was changed in the settings: learners who have now watched all of it.
+     *
+     * @param \stdClass $old Instance record before the change.
+     * @param \stdClass $trackedvideo Instance record now.
+     * @param \cm_info $cm Course module.
+     */
+    public static function apply_length(\stdClass $old, \stdClass $trackedvideo, \cm_info $cm): void {
+        global $DB;
+        $length = playback::length($trackedvideo);
+        if ($length === playback::length($old) || !playback::tracks_playback($trackedvideo)) {
+            return;
+        }
+        $rows = $DB->get_records_select(
+            'trackedvideo_progress',
+            'trackedvideoid = :tvid AND timefullywatched IS NULL AND (watchedseconds > 0 OR fallbackseconds > 0)',
+            ['tvid' => $trackedvideo->id]
+        );
+        foreach ($rows as $row) {
+            $before = self::fully_watched($row, $old);
+            $row->watchedseconds = playback::count((string)$row->watchedmap, $length);
+            if (!$before && self::fully_watched($row, $trackedvideo)) {
+                $row->timefullywatched = self::now();
+                $DB->set_field('trackedvideo_progress', 'timefullywatched', $row->timefullywatched, ['id' => $row->id]);
+                self::trigger_fully_watched($trackedvideo, $cm, $row);
+            }
+        }
     }
 
     /**
@@ -878,6 +1003,29 @@ class tracker {
             'other' => [
                 'totalseconds' => $totalseconds,
                 'requiredseconds' => (int)$trackedvideo->requiredseconds,
+            ],
+        ]);
+        $event->add_record_snapshot('trackedvideo', $trackedvideo);
+        $event->trigger();
+    }
+
+    /**
+     * Fire the event for a learner who has now watched all of the video.
+     *
+     * @param \stdClass $trackedvideo Instance record.
+     * @param \cm_info $cm Course module.
+     * @param \stdClass $progress The learner's progress record.
+     */
+    private static function trigger_fully_watched(\stdClass $trackedvideo, \cm_info $cm, \stdClass $progress): void {
+        $event = video_fully_watched::create([
+            'objectid' => $trackedvideo->id,
+            'context' => \context_module::instance($cm->id),
+            'relateduserid' => (int)$progress->userid,
+            'other' => [
+                'revision' => (int)$trackedvideo->revision,
+                'watchedseconds' => (int)$progress->watchedseconds,
+                'fallbackseconds' => (int)$progress->fallbackseconds,
+                'lengthseconds' => playback::length($trackedvideo),
             ],
         ]);
         $event->add_record_snapshot('trackedvideo', $trackedvideo);

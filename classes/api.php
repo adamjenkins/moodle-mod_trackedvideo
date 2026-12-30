@@ -47,7 +47,10 @@ class api {
      *     completion rule that is on is met), evidenceseconds (int: the seconds the share watched is made of),
      *     lengthseconds (int), watchrequired (int: the percentage the rule requires, 0 when off), watchremaining
      *     (int: seconds still to watch) and unverifiedseconds (int: page time while the player could not report,
-     *     not credited).
+     *     not credited). Also revision (int: which video this is, 1 for the activity's first and one more each time
+     *     the video is replaced, which clears what was watched) and timefullywatched (int|null: when the learner's
+     *     watchedpercent first reached 100 on this video; null while it has not, and also when that happened before
+     *     the plugin recorded it, so test watchedpercent for whether and this for when).
      */
     public static function get_progress(int $cmid, int $userid): ?\stdClass {
         global $DB;
